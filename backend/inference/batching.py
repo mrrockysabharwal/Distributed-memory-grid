@@ -6,7 +6,7 @@ of finished sequences at every token generation step.
 Maintained by Member 3 (Inference Optimization Engineer).
 """
 import time
-import asyncio
+import inspect
 import logging
 from typing import List, Dict, Callable, Optional, Any, Tuple
 from backend.master.scheduler import RequestScheduler, GenerationRequest
@@ -32,6 +32,8 @@ class ContinuousBatcher:
     ):
         self.scheduler = scheduler
         self.kv_cache_mgr = kv_cache_mgr
+        if max_batch_size <= 0:
+            raise ValueError("max_batch_size must be positive")
         self.max_batch_size = max_batch_size
         self.eos_token_id = eos_token_id
 
@@ -42,23 +44,75 @@ class ContinuousBatcher:
 
     def admit_new_requests(self, available_slots: int) -> int:
         """Admit pending requests from the scheduler up to available slots."""
+        if available_slots <= 0:
+            return 0
         admitted = 0
         while len(self.active_batch) < self.max_batch_size and available_slots > 0:
-            if self.scheduler.queue_size() == 0:
+            # Use the scheduler's locked public dequeue operation; inspecting its
+            # heap directly races with concurrent request submissions.
+            req = self.scheduler.next_request_sync()
+            if req is None:
                 break
-            # Pop next highest priority request synchronously from scheduler
-            if hasattr(self.scheduler, "_priority_heap") and self.scheduler._priority_heap:
-                import heapq
-                req = heapq.heappop(self.scheduler._priority_heap)
-                req.status = "running"
-                req.is_prefill = True
-                self.scheduler.active_requests[req.request_id] = req
-                self.active_batch.append(req)
-                admitted += 1
-                available_slots -= 1
-            else:
-                break
+            req.is_prefill = True
+            self.active_batch.append(req)
+            admitted += 1
+            available_slots -= 1
         return admitted
+
+    def _prepare_step(self) -> Tuple[List[GenerationRequest], List[GenerationRequest], int, int]:
+        """Retire old completions, admit queued work, and snapshot batch phases."""
+        finished = self.prune_finished_requests()
+        newly_admitted = self.admit_new_requests(
+            self.max_batch_size - len(self.active_batch)
+        )
+        prefill_reqs = [req for req in self.active_batch if req.is_prefill]
+        decode_reqs = [req for req in self.active_batch if not req.is_prefill]
+        return prefill_reqs, decode_reqs, len(finished), newly_admitted
+
+    def _process_outputs(
+        self,
+        outputs: Any,
+        prefill_reqs: List[GenerationRequest],
+        decode_reqs: List[GenerationRequest],
+        finished_count: int,
+        admitted_count: int,
+        step_start: float,
+        sample_fn: Optional[Callable[[GenerationRequest, Any], Tuple[int, str]]],
+    ) -> Dict[str, Any]:
+        batch = list(self.active_batch)
+        if isinstance(outputs, (list, tuple)) and len(outputs) != len(batch):
+            raise ValueError(
+                f"forward_fn returned {len(outputs)} outputs for {len(batch)} requests"
+            )
+
+        step_tokens_generated = 0
+        for i, req in enumerate(batch):
+            output_for_req = outputs[i] if isinstance(outputs, (list, tuple)) else outputs
+            if sample_fn is not None:
+                token_id, token_str = sample_fn(req, output_for_req)
+            else:
+                token_id = 100 + self.total_tokens_generated
+                token_str = f"tok_{req.generated_tokens} "
+
+            req.generated_tokens += 1
+            step_tokens_generated += 1
+            self.total_tokens_generated += 1
+            req.output_tokens.append(token_str)
+            if token_id == self.eos_token_id:
+                req.finished = True
+            if req.is_prefill:
+                req.is_prefill = False
+
+        return {
+            "iteration": self.total_iterations,
+            "active_count": len(self.active_batch),
+            "prefill_count": len(prefill_reqs),
+            "decode_count": len(decode_reqs),
+            "tokens_generated": step_tokens_generated,
+            "step_latency_ms": round((time.time() - step_start) * 1000, 2),
+            "finished_count": finished_count,
+            "admitted_count": admitted_count,
+        }
 
     def prune_finished_requests(self) -> List[GenerationRequest]:
         """
@@ -97,12 +151,7 @@ class ContinuousBatcher:
         step_start = time.time()
         self.total_iterations += 1
 
-        # 1. Prune finished requests
-        finished = self.prune_finished_requests()
-
-        # 2. Dynamically admit new requests
-        slots_open = self.max_batch_size - len(self.active_batch)
-        newly_admitted = self.admit_new_requests(slots_open)
+        prefill_reqs, decode_reqs, finished_count, admitted_count = self._prepare_step()
 
         if not self.active_batch:
             return {
@@ -112,68 +161,45 @@ class ContinuousBatcher:
                 "decode_count": 0,
                 "tokens_generated": 0,
                 "step_latency_ms": round((time.time() - step_start) * 1000, 2),
-                "finished_count": len(finished),
-                "admitted_count": newly_admitted,
+                "finished_count": finished_count,
+                "admitted_count": admitted_count,
             }
 
-        # 3. Categorize active batch
-        prefill_reqs = [r for r in self.active_batch if r.is_prefill]
-        decode_reqs = [r for r in self.active_batch if not r.is_prefill]
-
-        # 4. Execute forward pass
-        step_outputs = forward_fn(self.active_batch)
-
-        # 5. Process and sample tokens
-        step_tokens_generated = 0
-        for i, req in enumerate(self.active_batch):
-            output_for_req = step_outputs[i] if isinstance(step_outputs, (list, tuple)) else step_outputs
-            
-            if sample_fn is not None:
-                token_id, token_str = sample_fn(req, output_for_req)
-            else:
-                # Default mock token generation for benchmark/testing
-                token_id = 100 + self.total_tokens_generated
-                token_str = f"tok_{req.generated_tokens} "
-
-            req.generated_tokens += 1
-            step_tokens_generated += 1
-            self.total_tokens_generated += 1
-            req.output_tokens.append(token_str)
-
-            # Check EOS
-            if token_id == self.eos_token_id:
-                req.finished = True
-
-            # Once prefill iteration executes, switch state to decode
-            if req.is_prefill:
-                req.is_prefill = False
-
-        step_latency = time.time() - step_start
-
-        return {
-            "iteration": self.total_iterations,
-            "active_count": len(self.active_batch),
-            "prefill_count": len(prefill_reqs),
-            "decode_count": len(decode_reqs),
-            "tokens_generated": step_tokens_generated,
-            "step_latency_ms": round(step_latency * 1000, 2),
-            "finished_count": len(finished),
-            "admitted_count": newly_admitted,
-        }
+        step_outputs = forward_fn(list(self.active_batch))
+        if inspect.isawaitable(step_outputs):
+            raise TypeError("step_sync forward_fn returned an awaitable; use step()")
+        return self._process_outputs(
+            step_outputs, prefill_reqs, decode_reqs, finished_count,
+            admitted_count, step_start, sample_fn,
+        )
 
     async def step(
         self,
         forward_fn: Callable[[List[GenerationRequest]], Any],
         sample_fn: Optional[Callable[[GenerationRequest, Any], Tuple[int, str]]] = None,
     ) -> Dict[str, Any]:
-        """Async wrapper for continuous batching step."""
-        if asyncio.iscoroutinefunction(forward_fn):
-            async def _async_runner(batch):
-                return await forward_fn(batch)
-            # execute coroutine then process
-            outputs = await forward_fn(self.active_batch)
-            return self.step_sync(lambda b: outputs, sample_fn=sample_fn)
-        return self.step_sync(forward_fn, sample_fn=sample_fn)
+        """Execute one iteration, awaiting async model forwards when needed."""
+        step_start = time.time()
+        self.total_iterations += 1
+        prefill_reqs, decode_reqs, finished_count, admitted_count = self._prepare_step()
+        if not self.active_batch:
+            return {
+                "iteration": self.total_iterations,
+                "active_count": 0,
+                "prefill_count": 0,
+                "decode_count": 0,
+                "tokens_generated": 0,
+                "step_latency_ms": round((time.time() - step_start) * 1000, 2),
+                "finished_count": finished_count,
+                "admitted_count": admitted_count,
+            }
+        outputs = forward_fn(list(self.active_batch))
+        if inspect.isawaitable(outputs):
+            outputs = await outputs
+        return self._process_outputs(
+            outputs, prefill_reqs, decode_reqs, finished_count,
+            admitted_count, step_start, sample_fn,
+        )
 
     def stats(self) -> Dict[str, Any]:
         """Summary of batcher performance and resource usage."""
