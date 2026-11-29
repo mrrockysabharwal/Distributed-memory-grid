@@ -65,6 +65,21 @@ class ContinuousBatcher:
         newly_admitted = self.admit_new_requests(
             self.max_batch_size - len(self.active_batch)
         )
+        # A zero-token request is valid (for example, a caller asking only to
+        # prefill), but it must never be sent through the model or emit a token.
+        zero_length = [
+            req for req in self.active_batch
+            if req.max_new_tokens <= req.generated_tokens
+        ]
+        if zero_length:
+            zero_ids = {id(req) for req in zero_length}
+            self.active_batch = [req for req in self.active_batch if id(req) not in zero_ids]
+            for req in zero_length:
+                req.finished = True
+                req.status = "completed"
+                self.kv_cache_mgr.clear_request(req.request_id)
+                self.scheduler.complete_request(req.request_id)
+            finished.extend(zero_length)
         prefill_reqs = [req for req in self.active_batch if req.is_prefill]
         decode_reqs = [req for req in self.active_batch if not req.is_prefill]
         return prefill_reqs, decode_reqs, len(finished), newly_admitted
@@ -94,12 +109,16 @@ class ContinuousBatcher:
                 token_id = 100 + self.total_tokens_generated
                 token_str = f"tok_{req.generated_tokens} "
 
+            # Match GenerationEngine: EOS terminates decoding and is not part
+            # of the user-visible generated text.
+            if token_id == self.eos_token_id:
+                req.finished = True
+                continue
+
             req.generated_tokens += 1
             step_tokens_generated += 1
             self.total_tokens_generated += 1
             req.output_tokens.append(token_str)
-            if token_id == self.eos_token_id:
-                req.finished = True
             if req.is_prefill:
                 req.is_prefill = False
 
