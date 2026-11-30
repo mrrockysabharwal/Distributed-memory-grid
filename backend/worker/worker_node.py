@@ -33,11 +33,13 @@ class WorkerNode:
         port: int = 50052,
         master_address: str = "localhost:50051",
         device_type: str = "cpu",
+        communicator: Optional[Any] = None,
     ):
         self.worker_id = worker_id
         self.port = port
         self.master_address = master_address
         self.device_type = device_type
+        self.communicator = communicator
 
         self.assigned_layers: Tuple[int, int] = (-1, -1)
         self.kv_cache_mgr = KVCacheManager(max_cached_requests=50)
@@ -107,6 +109,24 @@ class WorkerNode:
             request_id=request_id,
             is_prefill=is_prefill,
             attention_mask=attention_mask,
+        )
+
+    def serve_nccl_once(self) -> None:
+        """Serve one upstream activation through the configured NCCL group."""
+        if self.communicator is None or self.communicator.mode != "nccl":
+            raise RuntimeError("Worker has no NCCL communicator configured")
+        self.communicator.serve_once(
+            self.worker_id,
+            lambda activation, **kwargs: self.execute_partition(activation, **kwargs),
+        )
+
+    def serve_nccl_forever(self) -> None:
+        """Block while serving NCCL activation requests from the upstream stage."""
+        if self.communicator is None or self.communicator.mode != "nccl":
+            raise RuntimeError("Worker has no NCCL communicator configured")
+        self.communicator.serve_forever(
+            self.worker_id,
+            lambda activation, **kwargs: self.execute_partition(activation, **kwargs),
         )
 
     def clear_request_cache(self, request_id: str):

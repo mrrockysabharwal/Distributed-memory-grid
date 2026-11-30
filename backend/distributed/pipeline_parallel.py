@@ -140,11 +140,13 @@ class PipelineParallelEngine:
         embedding_fn: Optional[Callable[[Any], Any]] = None,
         final_head_fn: Optional[Callable[[Any], Any]] = None,
         activation_compression: Optional[str] = None,
+        communicator: Optional[Any] = None,
     ):
         self.stages = sorted(stages, key=lambda s: s.stage_id)
         self.embedding_fn = embedding_fn or self._default_embedding_fn
         self.final_head_fn = final_head_fn or self._default_head_fn
         self.activation_compression = activation_compression
+        self.communicator = communicator
 
     @staticmethod
     def _default_embedding_fn(input_ids: Any) -> Any:
@@ -203,8 +205,17 @@ class PipelineParallelEngine:
                     else:
                         x = stage.executor.forward(x, attention_mask=attention_mask)
             elif stage.address:
-                data, shape, dtype = serialize_tensor(x, compression=self.activation_compression)
-                x = deserialize_tensor(data)
+                if self.communicator is not None:
+                    x = self.communicator.send_activation_sync(
+                        stage.address,
+                        x,
+                        request_id=request_id,
+                        is_prefill=is_prefill,
+                        attention_mask=attention_mask,
+                    )
+                else:
+                    data, shape, dtype = serialize_tensor(x, compression=self.activation_compression)
+                    x = deserialize_tensor(data)
 
         logits = self.final_head_fn(x)
         return logits
