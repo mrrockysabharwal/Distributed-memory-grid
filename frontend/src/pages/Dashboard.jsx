@@ -1,66 +1,123 @@
-import { ArrowDownRight, ArrowRight, Boxes, Cpu, Waypoints } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Cpu, Network } from "lucide-react";
+import PageHeader from "../components/common/PageHeader";
+import MetricCard from "../components/dashboard/MetricCard";
 
-const statusItems = [
-  { label: "Cluster", value: "Not connected", detail: "No backend connection", icon: Waypoints },
-  { label: "Workers", value: "No data", detail: "No workers reported", icon: Cpu },
-  { label: "Models", value: "No data", detail: "Model catalog unavailable", icon: Boxes },
-];
+const sampleData = {
+  cluster: {
+    status: {
+      label: "Overall cluster status",
+      value: "Not connected",
+      detail: "Backend connection unavailable",
+    },
+    workers: [
+      { label: "Total workers", value: 8, detail: "Sample worker nodes" },
+      { label: "Active workers", value: 6, detail: "Illustrative count only" },
+      { label: "Inactive workers", value: 2, detail: "Illustrative count only" },
+    ],
+  },
+  inference: [
+    { label: "Total inference jobs", value: 24, detail: "Sample jobs" },
+    { label: "Completed jobs", value: 18, detail: "Illustrative count only" },
+    { label: "Pending jobs", value: 6, detail: "Illustrative count only" },
+  ],
+};
+
+function MetricGrid({ metrics, columns = 3 }) {
+  return (
+    <div
+      className={`grid gap-3 sm:grid-cols-2 ${
+        columns === 4 ? "xl:grid-cols-4" : "xl:grid-cols-3"
+      }`}
+    >
+      {metrics.map((metric) => (
+        <MetricCard key={metric.label} {...metric} />
+      ))}
+    </div>
+  );
+}
 
 export default function Dashboard() {
   return (
-    <section className="hero-section relative flex min-h-[calc(100svh-76px)] w-full items-stretch overflow-hidden bg-transparent">
-      <div className="hero-atmosphere pointer-events-none absolute inset-0" aria-hidden="true" />
+    <div className="mx-auto w-full max-w-[1280px] px-5 py-10 sm:px-8 sm:py-14">
+      <PageHeader
+        eyebrow="Dashboard · Sample data"
+        title="Cluster overview"
+        description="A clear snapshot of cluster capacity and inference activity."
+      />
 
-      <div className="relative z-10 mx-auto flex min-h-[calc(100svh-76px)] w-full max-w-[1440px] flex-col items-center px-5 pb-10 pt-16 text-center sm:px-8 sm:pb-12 sm:pt-20 lg:pt-24">
-        <div className="inline-flex items-center gap-2 rounded-full border border-dmg-accent/25 bg-dmg-accent-soft/70 px-4 py-2 text-xs font-bold uppercase tracking-[0.16em] text-dmg-accent">
-          <span className="h-2 w-2 rounded-full bg-dmg-indicator" />
-          Distributed LLM infrastructure
-        </div>
+      <div
+        role="note"
+        className="mb-9 rounded-lg border border-dmg-accent/20 bg-dmg-accent-soft/50 px-4 py-3 text-sm leading-6 text-dmg-muted"
+      >
+        <span className="font-semibold text-dmg-accent">DEMO DATA:</span>{" "}
+        All worker and job counts below are illustrative only. They do not represent connected
+        workers, live telemetry, or actual inference jobs.
+      </div>
 
-        <div className="mt-8 max-w-5xl">
-          <h1 className="font-display text-5xl font-semibold leading-[0.98] tracking-[-0.055em] text-dmg-text sm:text-7xl lg:text-8xl">
-            <span className="block">Inference,</span>
-            <span className="mt-1 block text-dmg-accent">distributed.</span>
-          </h1>
-          <p className="mx-auto mt-7 max-w-3xl text-base leading-7 text-dmg-muted sm:text-xl sm:leading-8">
-            Orchestrate language model workloads across a distributed memory grid. Monitor your
-            cluster and prepare inference requests from one workspace.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              to="/inference"
-              className="inline-flex items-center gap-2 rounded-xl bg-dmg-accent px-6 py-3.5 text-base font-semibold text-dmg-accent-text shadow-lg shadow-dmg-accent/20 transition-colors hover:bg-dmg-accent-hover"
+      <div className="space-y-10">
+        <section aria-labelledby="cluster-overview-heading">
+          <div className="mb-4 flex items-center gap-2.5">
+            <Cpu size={17} className="text-dmg-accent" aria-hidden="true" />
+            <h2
+              id="cluster-overview-heading"
+              className="text-lg font-semibold tracking-tight text-dmg-text"
             >
-              Open inference <ArrowRight size={18} />
-            </Link>
-            <Link
-              to="/workers"
-              className="inline-flex items-center gap-2 rounded-xl border border-dmg-line/25 bg-dmg-surface/75 px-6 py-3.5 text-base font-semibold text-dmg-text backdrop-blur transition-colors hover:bg-dmg-accent-soft"
-            >
-              Explore workers <ArrowDownRight size={18} />
-            </Link>
+              Cluster overview
+            </h2>
           </div>
-        </div>
+          <MetricGrid
+            columns={4}
+            metrics={[sampleData.cluster.status, ...sampleData.cluster.workers]}
+          />
+        </section>
+
+        <section aria-labelledby="inference-overview-heading">
+          <div className="mb-4 flex items-center gap-2.5">
+            <Network size={17} className="text-dmg-accent" aria-hidden="true" />
+            <h2
+              id="inference-overview-heading"
+              className="text-lg font-semibold tracking-tight text-dmg-text"
+            >
+              Inference overview
+            </h2>
+          </div>
+          <MetricGrid metrics={sampleData.inference} />
+        </section>
 
         <section
-          aria-label="Current platform status"
-          className="mt-16 grid w-full max-w-5xl border-y border-dmg-line/25 bg-dmg-surface/65 text-left shadow-lg shadow-dmg-accent/5 backdrop-blur-md sm:grid-cols-3 sm:divide-x sm:divide-dmg-line/20 sm:mt-auto sm:pt-16"
+          aria-labelledby="system-summary-heading"
+          className="rounded-xl border border-dmg-line/15 bg-dmg-surface/75 p-5 backdrop-blur-md sm:p-7"
         >
-          {statusItems.map(({ label, value, detail, icon: Icon }) => (
-            <article key={label} className="border-b border-dmg-line/20 px-5 py-5 last:border-b-0 sm:border-b-0 sm:px-7 sm:py-6">
-              <div className="flex items-center gap-2.5 text-dmg-accent">
-                <Icon size={17} strokeWidth={1.8} />
-                <h2 className="text-sm font-bold uppercase tracking-[0.12em]">{label}</h2>
-              </div>
-              <p className="mt-4 font-display text-2xl font-semibold tracking-tight text-dmg-text sm:text-3xl">
-                {value}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-dmg-accent">
+                System summary
               </p>
-              <p className="mt-1.5 text-sm leading-6 text-dmg-muted">{detail}</p>
-            </article>
-          ))}
+              <h2
+                id="system-summary-heading"
+                className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+              >
+                Monitoring foundation
+              </h2>
+            </div>
+            <p className="text-sm text-dmg-subtle">Future monitoring · Not available yet</p>
+          </div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-dmg-line/10 bg-dmg-surface-alt/60 p-4">
+              <h3 className="text-sm font-semibold text-dmg-text">CPU &amp; memory</h3>
+              <p className="mt-1.5 text-sm leading-6 text-dmg-muted">
+                Resource monitoring will be available when connected telemetry is implemented.
+              </p>
+            </div>
+            <div className="rounded-lg border border-dmg-line/10 bg-dmg-surface-alt/60 p-4">
+              <h3 className="text-sm font-semibold text-dmg-text">Cluster topology</h3>
+              <p className="mt-1.5 text-sm leading-6 text-dmg-muted">
+                Worker relationships and topology visualization are not available in this phase.
+              </p>
+            </div>
+          </div>
         </section>
       </div>
-    </section>
+    </div>
   );
 }
