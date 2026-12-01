@@ -34,10 +34,10 @@
   --dmg-muted: 168 183 169;
   --dmg-subtle: 149 166 151;
   --dmg-line: 125 153 126;
-  --dmg-accent: 82 135 88;
-  --dmg-accent-hover: 97 155 103;
+  --dmg-accent: 105 165 111;
+  --dmg-accent-hover: 120 181 126;
   --dmg-accent-soft: 28 48 30;
-  --dmg-accent-text: 247 249 247;
+  --dmg-accent-text: 9 14 10;
   --dmg-indicator: 122 135 124;
   --dmg-hero-gradient: 9 14 10;
 }
@@ -47,7 +47,7 @@
 }
 
 body {
-  min-width: 320px;
+  min-width: 0;
   min-height: 100vh;
   margin: 0;
   background: rgb(var(--dmg-page));
