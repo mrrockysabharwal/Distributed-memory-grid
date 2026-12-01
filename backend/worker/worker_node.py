@@ -9,6 +9,7 @@ import os
 import argparse
 import asyncio
 import logging
+import threading
 from typing import Optional, Tuple, Any, Dict
 
 from backend.monitoring.telemetry import get_system_telemetry
@@ -34,12 +35,21 @@ class WorkerNode:
         master_address: str = "localhost:50051",
         device_type: str = "cpu",
         communicator: Optional[Any] = None,
+        transport: str = "direct",
+        rank: Optional[int] = None,
+        world_size: Optional[int] = None,
+        distributed_init_method: Optional[str] = None,
     ):
         self.worker_id = worker_id
         self.port = port
         self.master_address = master_address
         self.device_type = device_type
         self.communicator = communicator
+        self.transport = transport
+        self.rank = rank
+        self.world_size = world_size
+        self.distributed_init_method = distributed_init_method
+        self._nccl_thread: Optional[threading.Thread] = None
 
         self.assigned_layers: Tuple[int, int] = (-1, -1)
         self.kv_cache_mgr = KVCacheManager(max_cached_requests=50)
@@ -169,12 +179,65 @@ class WorkerNode:
 
     async def start(self):
         self._running = True
+        if self.transport == "nccl":
+            self._initialize_nccl()
         logger.info(f"Worker {self.worker_id} starting on port {self.port}, master: {self.master_address}")
         self.register()
+        if self.transport == "nccl" and self.rank and self.rank > 0:
+            self._nccl_thread = threading.Thread(
+                target=self.serve_nccl_forever,
+                name=f"{self.worker_id}-nccl-receiver",
+                daemon=True,
+            )
+            self._nccl_thread.start()
         asyncio.create_task(self._heartbeat_loop())
+
+    def _initialize_nccl(self) -> None:
+        """Initialize the worker's NCCL process group and ordered peer map."""
+        if self.rank is None or self.world_size is None:
+            raise ValueError("NCCL transport requires rank and world_size")
+        if self.world_size < 2 or not 0 <= self.rank < self.world_size:
+            raise ValueError("NCCL requires world_size >= 2 and rank in [0, world_size)")
+        try:
+            import torch
+            from backend.distributed.communicator import TensorCommunicator
+        except ImportError as exc:
+            raise RuntimeError("NCCL transport requires PyTorch with CUDA support") from exc
+        if not torch.cuda.is_available():
+            raise RuntimeError("NCCL transport requires an available CUDA device")
+        torch.cuda.set_device(torch.device(self.device_type))
+        if not torch.distributed.is_available():
+            raise RuntimeError("This PyTorch build does not include torch.distributed")
+        if not torch.distributed.is_initialized():
+            init_method = self.distributed_init_method
+            if not init_method:
+                init_method = "env://"
+            torch.distributed.init_process_group(
+                backend="nccl", init_method=init_method,
+                rank=self.rank, world_size=self.world_size,
+            )
+        peers = {}
+        for peer_rank in range(self.world_size):
+            peer_id = f"worker-{peer_rank + 1}"
+            peer_port = 50052 + peer_rank
+            peers[peer_id] = peer_rank
+            peers[f"127.0.0.1:{peer_port}"] = peer_rank
+            peers[f"localhost:{peer_port}"] = peer_rank
+        self.communicator = TensorCommunicator(
+            mode="nccl", worker_ranks=peers, device=f"cuda:{torch.cuda.current_device()}"
+        )
 
     async def stop(self):
         self._running = False
+        if self._nccl_thread and self._nccl_thread.is_alive():
+            self._nccl_thread.join(timeout=1.0)
+        if self.transport == "nccl":
+            try:
+                import torch
+                if torch.distributed.is_available() and torch.distributed.is_initialized():
+                    torch.distributed.destroy_process_group()
+            except ImportError:
+                pass
         logger.info(f"Worker {self.worker_id} stopped.")
 
 
@@ -183,9 +246,22 @@ if __name__ == "__main__":
     parser.add_argument("--worker-id", type=str, default=os.environ.get("WORKER_ID", "worker-1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("WORKER_PORT", 50052)))
     parser.add_argument("--master-address", type=str, default=os.environ.get("MASTER_ADDRESS", "localhost:50051"))
+    parser.add_argument("--device", type=str, default=os.environ.get("WORKER_DEVICE", "cpu"))
+    parser.add_argument("--transport", choices=("direct", "nccl"), default=os.environ.get("DMG_TRANSPORT", "direct"))
+    parser.add_argument("--rank", type=int, default=int(os.environ["RANK"]) if "RANK" in os.environ else None)
+    parser.add_argument("--world-size", type=int, default=int(os.environ["WORLD_SIZE"]) if "WORLD_SIZE" in os.environ else None)
+    parser.add_argument("--init-method", default=os.environ.get("DIST_INIT_METHOD", "env://"))
     args = parser.parse_args()
 
-    node = WorkerNode(args.worker_id, args.port, args.master_address)
+    worker_id = args.worker_id
+    if "WORKER_ID" not in os.environ and args.rank is not None:
+        worker_id = f"worker-{args.rank + 1}"
+
+    node = WorkerNode(
+        worker_id, args.port, args.master_address, device_type=args.device,
+        transport=args.transport, rank=args.rank, world_size=args.world_size,
+        distributed_init_method=args.init_method,
+    )
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     try:

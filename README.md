@@ -136,3 +136,22 @@ python -m backend.worker.worker_node --worker-id worker-2 --port 50053
 docker compose up --build
 ```
 
+### GPU pipeline transport (NCCL)
+
+NCCL transport is optional and requires a CUDA-enabled PyTorch build, an NVIDIA GPU
+per worker, and a reachable TCP rendezvous address. Start one process per worker
+with a shared process group (example for two GPUs on one host):
+
+```bash
+MASTER_ADDR=127.0.0.1 MASTER_PORT=29500 WORLD_SIZE=2 \
+  RANK=0 WORKER_DEVICE=cuda:0 DMG_TRANSPORT=nccl \
+  python -m backend.worker.worker_node
+```
+
+Start the second worker in another terminal with `RANK=1` and
+`WORKER_DEVICE=cuda:1`. In a multi-host deployment, set `MASTER_ADDR` to the
+rendezvous host's reachable address and ensure the process group ports are
+reachable between nodes. The default `direct` transport requires no CUDA setup.
+NCCL carries activations only; model loading and worker discovery remain separate
+control-plane responsibilities.
+

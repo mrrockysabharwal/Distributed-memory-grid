@@ -116,7 +116,7 @@ The Master Controller runs an asynchronous health detection loop monitoring work
 ## 6. Production Readiness & Future Roadmap
 
 1. **GPU Acceleration (NCCL/Triton)**: Integrate NVIDIA NCCL transport for high-bandwidth direct GPU-to-GPU activation streaming.
-2. **Intra-Layer Tensor Parallelism (Megatron-LM style)**: Combine pipeline parallelism with intra-layer tensor sharding for models exceeding 70B parameters.
+2. **Intra-Layer Tensor Parallelism (Megatron-LM style)**: Foundation added as column-parallel and row-parallel linear layers in `backend/distributed/tensor_parallel.py`. Model-specific Transformer adapters and multi-node performance validation remain follow-up work before targeting models exceeding 70B parameters.
 3. **Kubernetes Helm Charts & Auto-scaling**: Package workers into Kubernetes DaemonSets with KEDA metrics-based auto-scaling.
 4. **Prefix KV Cache Sharing (Radix Attention)**: Enable shared attention prefix caching across multi-turn chat sessions to accelerate prefill latency.
 
