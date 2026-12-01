@@ -1,6 +1,10 @@
+import { useState } from "react";
 import { Cpu, Network } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
 import MetricCard from "../components/dashboard/MetricCard";
+import ResourceUtilizationChart, {
+  RESOURCE_TIME_RANGES,
+} from "../components/dashboard/ResourceUtilizationChart";
 import WorkerTopology from "../components/dashboard/WorkerTopology";
 import WorkerResourceCard from "../components/dashboard/WorkerResourceCard";
 
@@ -53,6 +57,8 @@ function MetricGrid({ metrics, columns = 3 }) {
 }
 
 export default function Dashboard() {
+  const [selectedRange, setSelectedRange] = useState("1h");
+
   return (
     <div className="mx-auto w-full max-w-[1280px] px-5 py-10 sm:px-8 sm:py-14">
       <PageHeader
@@ -140,6 +146,53 @@ export default function Dashboard() {
             {sampleData.resources.workers.map((worker) => (
               <WorkerResourceCard key={worker.id} {...worker} />
             ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="resource-charts-heading">
+          <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-dmg-accent">
+                Demo data
+              </p>
+              <h2
+                id="resource-charts-heading"
+                className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+              >
+                Resource utilization history
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-dmg-muted">
+                Deterministic local samples only; no live monitoring or API data.
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="Chart time range"
+              className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-dmg-line/15 bg-dmg-surface/75 p-1"
+            >
+              {RESOURCE_TIME_RANGES.map(({ id, label }) => {
+                const isSelected = selectedRange === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedRange(id)}
+                    className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                      isSelected
+                        ? "bg-dmg-accent text-dmg-accent-text"
+                        : "text-dmg-muted hover:bg-dmg-surface-alt hover:text-dmg-text"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <ResourceUtilizationChart metric="cpu" range={selectedRange} />
+            <ResourceUtilizationChart metric="ram" range={selectedRange} />
           </div>
         </section>
 
