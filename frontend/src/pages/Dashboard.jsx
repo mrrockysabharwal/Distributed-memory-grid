@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Cpu, Network } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
 import MetricCard from "../components/dashboard/MetricCard";
+import BenchmarkComparison from "../components/dashboard/BenchmarkComparison";
 import ResourceUtilizationChart, {
   RESOURCE_TIME_RANGES,
 } from "../components/dashboard/ResourceUtilizationChart";
@@ -25,6 +26,12 @@ const sampleData = {
     { label: "Total inference jobs", value: 24, detail: "Sample jobs" },
     { label: "Completed jobs", value: 18, detail: "Illustrative count only" },
     { label: "Pending jobs", value: 6, detail: "Illustrative count only" },
+  ],
+  performance: [
+    { label: "Average inference latency", value: "142.6 ms", detail: "Illustrative demo data" },
+    { label: "Throughput", value: "58.4 tokens/sec", detail: "Illustrative demo data" },
+    { label: "Total inference requests", value: "1,248", detail: "Illustrative demo data" },
+    { label: "Success rate", value: "98.4%", detail: "Illustrative demo data" },
   ],
   resources: {
     cluster: [
@@ -194,6 +201,36 @@ export default function Dashboard() {
             <ResourceUtilizationChart metric="cpu" range={selectedRange} />
             <ResourceUtilizationChart metric="ram" range={selectedRange} />
           </div>
+        </section>
+
+        <section aria-labelledby="benchmark-performance-heading" className="space-y-6">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-dmg-accent">
+              Demo data
+            </p>
+            <h2
+              id="benchmark-performance-heading"
+              className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+            >
+              Benchmark &amp; Performance
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-dmg-muted">
+              All performance values below are illustrative samples, not measurements from this
+              project.
+            </p>
+          </div>
+
+          <section aria-labelledby="inference-performance-heading">
+            <h3
+              id="inference-performance-heading"
+              className="mb-4 text-base font-semibold text-dmg-text"
+            >
+              Inference performance overview
+            </h3>
+            <MetricGrid columns={4} metrics={sampleData.performance} />
+          </section>
+
+          <BenchmarkComparison />
         </section>
 
         <section
