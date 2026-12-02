@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { ApiError } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
@@ -42,6 +43,7 @@ export default function AuthPage() {
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [notice, setNotice] = useState("");
   const isRegistering = mode === "register";
@@ -79,12 +81,28 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-md py-10 sm:py-14">
-      <section className="rounded-xl border border-dmg-line/15 bg-dmg-surface/80 p-6 shadow-sm backdrop-blur-md sm:p-8">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-dmg-accent">
+    <div className="mx-auto flex w-full max-w-[1200px] flex-col items-center gap-8 px-5 py-8 sm:px-8 sm:py-12">
+      <section className="hero-atmosphere w-full rounded-3xl border border-dmg-line/15 px-4 py-10 text-center shadow-sm sm:px-8 sm:py-12">
+        <p className="mx-auto inline-flex items-center gap-2 rounded-full border border-dmg-accent/30 bg-dmg-accent-soft/80 px-4 py-1.5 text-xs font-bold uppercase tracking-[0.18em] text-dmg-accent shadow-sm shadow-dmg-glow/10">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-dmg-accent" aria-hidden="true" />
+          Distributed LLM infrastructure
+        </p>
+        <h2 className="mx-auto mt-7 max-w-3xl font-display text-5xl font-bold leading-[1.04] tracking-[-0.035em] text-dmg-text sm:text-6xl lg:text-7xl">
+          Inference,
+          <br />
+          <span className="dmg-gradient-text">distributed.</span>
+        </h2>
+        <p className="mx-auto mt-6 max-w-2xl text-base leading-7 text-dmg-muted sm:text-lg sm:leading-8">
+          Orchestrate language model workloads across a distributed memory grid.
+          Monitor your cluster and prepare inference requests from one workspace.
+        </p>
+      </section>
+
+      <section className="dmg-card w-full max-w-md rounded-2xl p-6 sm:p-8">
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-dmg-accent">
           Account access
         </p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-dmg-text">
+        <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-dmg-text">
           {isRegistering ? "Create your account" : "Sign in"}
         </h1>
         <p className="mt-2 text-sm leading-6 text-dmg-muted">
@@ -95,7 +113,7 @@ export default function AuthPage() {
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
-            <label htmlFor="auth-email" className="mb-1.5 block text-sm font-medium text-dmg-text">
+            <label htmlFor="auth-email" className="mb-1.5 block text-sm font-semibold text-dmg-text">
               Email
             </label>
             <input
@@ -105,40 +123,60 @@ export default function AuthPage() {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               required
-              className="w-full rounded-lg border border-dmg-line/20 bg-dmg-surface px-3 py-2.5 text-sm text-dmg-text outline-none focus-visible:ring-2 focus-visible:ring-dmg-accent"
+              placeholder="operator@dmg.grid"
+              className="w-full rounded-xl border border-dmg-line/25 bg-dmg-surface px-3.5 py-2.5 text-sm text-dmg-text outline-none transition-all placeholder:text-dmg-subtle/75 focus:border-dmg-accent focus:ring-2 focus:ring-dmg-accent/25"
             />
           </div>
 
           <div>
             <label
               htmlFor="auth-password"
-              className="mb-1.5 block text-sm font-medium text-dmg-text"
+              className="mb-1.5 block text-sm font-semibold text-dmg-text"
             >
               Password
             </label>
-            <input
-              id="auth-password"
-              type="password"
-              autoComplete={isRegistering ? "new-password" : "current-password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              minLength={isRegistering ? 8 : undefined}
-              maxLength={128}
-              required
-              className="w-full rounded-lg border border-dmg-line/20 bg-dmg-surface px-3 py-2.5 text-sm text-dmg-text outline-none focus-visible:ring-2 focus-visible:ring-dmg-accent"
-            />
+            <div className="relative">
+              <input
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={isRegistering ? "new-password" : "current-password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                minLength={isRegistering ? 8 : undefined}
+                maxLength={128}
+                required
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-dmg-line/25 bg-dmg-surface px-3.5 py-2.5 pr-12 text-sm text-dmg-text outline-none transition-all placeholder:text-dmg-subtle/75 focus:border-dmg-accent focus:ring-2 focus:ring-dmg-accent/25"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((visible) => !visible)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                title={showPassword ? "Hide password" : "Show password"}
+                className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-dmg-subtle transition-colors hover:text-dmg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-dmg-accent"
+              >
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
             {isRegistering && (
-              <p className="mt-1.5 text-xs text-dmg-subtle">Use 8–128 characters.</p>
+              <p className="mt-1.5 text-xs font-medium text-dmg-subtle">Use 8–128 characters.</p>
             )}
           </div>
 
           {errorMessage && (
-            <p role="alert" className="text-sm font-medium text-dmg-text">
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-sm font-medium text-dmg-text"
+            >
               {errorMessage}
             </p>
           )}
           {notice && (
-            <p role="status" className="text-sm text-dmg-muted">
+            <p
+              role="status"
+              className="rounded-xl border border-dmg-accent/30 bg-dmg-accent-soft/70 px-3.5 py-2.5 text-sm font-medium text-dmg-accent"
+            >
               {notice}
             </p>
           )}
@@ -146,7 +184,7 @@ export default function AuthPage() {
           <button
             type="submit"
             disabled={isLoading}
-            className="inline-flex w-full items-center justify-center rounded-lg bg-dmg-accent px-4 py-2.5 text-sm font-semibold text-dmg-accent-text transition-colors hover:bg-dmg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center rounded-xl bg-dmg-accent px-4 py-2.5 text-sm font-semibold text-dmg-accent-text shadow-md shadow-dmg-glow/20 transition-all hover:bg-dmg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dmg-accent focus-visible:ring-offset-2 focus-visible:ring-offset-dmg-surface disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isLoading
               ? "Please wait…"

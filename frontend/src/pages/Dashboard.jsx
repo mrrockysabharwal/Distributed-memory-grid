@@ -76,9 +76,9 @@ export default function Dashboard() {
 
       <div
         role="note"
-        className="mb-9 rounded-lg border border-dmg-accent/20 bg-dmg-accent-soft/50 px-4 py-3 text-sm leading-6 text-dmg-muted"
+        className="mb-9 rounded-2xl border border-dmg-accent/25 bg-dmg-accent-soft/65 px-4 py-3.5 text-sm leading-6 text-dmg-muted backdrop-blur-md"
       >
-        <span className="font-semibold text-dmg-accent">DEMO DATA:</span>{" "}
+        <span className="font-display font-bold tracking-wide text-dmg-accent">DEMO DATA:</span>{" "}
         All worker and job counts below are illustrative only. They do not represent connected
         workers, live telemetry, or actual inference jobs.
       </div>
@@ -89,7 +89,7 @@ export default function Dashboard() {
             <Cpu size={17} className="text-dmg-accent" aria-hidden="true" />
             <h2
               id="cluster-overview-heading"
-              className="text-lg font-semibold tracking-tight text-dmg-text"
+              className="font-display text-lg font-semibold tracking-tight text-dmg-text"
             >
               Cluster overview
             </h2>
@@ -105,7 +105,7 @@ export default function Dashboard() {
             <Network size={17} className="text-dmg-accent" aria-hidden="true" />
             <h2
               id="inference-overview-heading"
-              className="text-lg font-semibold tracking-tight text-dmg-text"
+              className="font-display text-lg font-semibold tracking-tight text-dmg-text"
             >
               Inference overview
             </h2>
@@ -122,7 +122,7 @@ export default function Dashboard() {
             </p>
             <h2
               id="cluster-resources-heading"
-              className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+              className="mt-2 font-display text-lg font-semibold tracking-tight text-dmg-text"
             >
               Cluster resource overview
             </h2>
@@ -141,7 +141,7 @@ export default function Dashboard() {
             </p>
             <h2
               id="worker-resources-heading"
-              className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+              className="mt-2 font-display text-lg font-semibold tracking-tight text-dmg-text"
             >
               Worker resource utilization
             </h2>
@@ -164,7 +164,7 @@ export default function Dashboard() {
               </p>
               <h2
                 id="resource-charts-heading"
-                className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+                className="mt-2 font-display text-lg font-semibold tracking-tight text-dmg-text"
               >
                 Resource utilization history
               </h2>
@@ -175,7 +175,7 @@ export default function Dashboard() {
             <div
               role="group"
               aria-label="Chart time range"
-              className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-dmg-line/15 bg-dmg-surface/75 p-1"
+              className="dmg-card inline-flex max-w-full flex-wrap gap-1 rounded-xl p-1"
             >
               {RESOURCE_TIME_RANGES.map(({ id, label }) => {
                 const isSelected = selectedRange === id;
@@ -185,9 +185,9 @@ export default function Dashboard() {
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setSelectedRange(id)}
-                    className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                    className={`rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
                       isSelected
-                        ? "bg-dmg-accent text-dmg-accent-text"
+                        ? "bg-dmg-accent text-dmg-accent-text shadow-sm shadow-dmg-glow/20"
                         : "text-dmg-muted hover:bg-dmg-surface-alt hover:text-dmg-text"
                     }`}
                   >
@@ -210,7 +210,7 @@ export default function Dashboard() {
             </p>
             <h2
               id="benchmark-performance-heading"
-              className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+              className="mt-2 font-display text-lg font-semibold tracking-tight text-dmg-text"
             >
               Benchmark &amp; Performance
             </h2>
@@ -223,7 +223,7 @@ export default function Dashboard() {
           <section aria-labelledby="inference-performance-heading">
             <h3
               id="inference-performance-heading"
-              className="mb-4 text-base font-semibold text-dmg-text"
+              className="mb-4 font-display text-base font-semibold text-dmg-text"
             >
               Inference performance overview
             </h3>
@@ -235,7 +235,7 @@ export default function Dashboard() {
 
         <section
           aria-labelledby="system-summary-heading"
-          className="rounded-xl border border-dmg-line/15 bg-dmg-surface/75 p-5 backdrop-blur-md sm:p-7"
+          className="dmg-card rounded-2xl p-5 sm:p-7"
         >
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -244,7 +244,7 @@ export default function Dashboard() {
               </p>
               <h2
                 id="system-summary-heading"
-                className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+                className="mt-2 font-display text-lg font-semibold tracking-tight text-dmg-text"
               >
                 Monitoring foundation
               </h2>
@@ -252,14 +252,14 @@ export default function Dashboard() {
             <p className="text-sm text-dmg-subtle">Live telemetry · Not available</p>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-lg border border-dmg-line/10 bg-dmg-surface-alt/60 p-4">
-              <h3 className="text-sm font-semibold text-dmg-text">CPU &amp; memory</h3>
+            <div className="rounded-xl border border-dmg-line/15 bg-dmg-surface-alt/65 p-4">
+              <h3 className="font-display text-sm font-semibold text-dmg-text">CPU &amp; memory</h3>
               <p className="mt-1.5 text-sm leading-6 text-dmg-muted">
                 Live resource readings require connected telemetry; the dashboard values above are illustrative.
               </p>
             </div>
-            <div className="rounded-lg border border-dmg-line/10 bg-dmg-surface-alt/60 p-4">
-              <h3 className="text-sm font-semibold text-dmg-text">Cluster topology</h3>
+            <div className="rounded-xl border border-dmg-line/15 bg-dmg-surface-alt/65 p-4">
+              <h3 className="font-display text-sm font-semibold text-dmg-text">Cluster topology</h3>
               <p className="mt-1.5 text-sm leading-6 text-dmg-muted">
                 The diagram above shows illustrative worker relationships, not live connections.
               </p>

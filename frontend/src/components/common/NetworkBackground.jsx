@@ -48,37 +48,94 @@ const links = [
   [14, 15],
 ];
 
+const activeFlowLinks = [0, 3, 7, 11, 16, 20, 22, 25];
+
 export default function NetworkBackground() {
   return (
-    <div aria-hidden="true" className="network-background pointer-events-none fixed inset-0 z-0 overflow-hidden">
+    <div
+      aria-hidden="true"
+      className="network-background pointer-events-none fixed inset-0 z-0 overflow-hidden"
+    >
+      {/* Flowing emerald aurora blobs */}
+      <div className="aurora-blob aurora-blob-1" />
+      <div className="aurora-blob aurora-blob-2" />
+      <div className="aurora-blob aurora-blob-3" />
+
+      {/* Subtle panning geometric grid */}
+      <div className="bg-grid-flow absolute inset-0" />
+
+      {/* Soft top atmospheric wash */}
       <div className="network-wash absolute inset-0" />
+
+      {/* Living distributed memory mesh */}
       <svg
         viewBox="0 0 1200 620"
         preserveAspectRatio="xMidYMid slice"
         className="network-lines absolute -left-[7.5%] -top-[7.5%] h-[115%] w-[115%] text-dmg-accent"
       >
-        <g fill="none" stroke="currentColor" strokeWidth="1.25">
-          {links.map(([from, to]) => (
+        <defs>
+          <radialGradient id="dmg-node-halo" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="rgb(var(--dmg-glow))" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="rgb(var(--dmg-glow))" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        <g fill="none" stroke="currentColor" strokeWidth="1.2">
+          {links.map(([from, to], idx) => (
             <line
               key={`${from}-${to}`}
               x1={nodes[from][0]}
               y1={nodes[from][1]}
               x2={nodes[to][0]}
               y2={nodes[to][1]}
+              strokeOpacity={idx % 3 === 0 ? 0.5 : 0.3}
             />
           ))}
         </g>
-        <g fill="currentColor">
-          {nodes.map(([cx, cy], index) => (
-            <circle
-              key={`${cx}-${cy}`}
-              className="network-node"
-              cx={cx}
-              cy={cy}
-              r={index % 4 === 0 ? 4 : 2.5}
-              style={{ animationDelay: `${(index % 6) * 0.45}s` }}
-            />
-          ))}
+
+        <g fill="none" stroke="rgb(var(--dmg-glow))" strokeWidth="1.8" strokeLinecap="round">
+          {activeFlowLinks.map((linkIndex, idx) => {
+            const [from, to] = links[linkIndex];
+            return (
+              <line
+                key={`flow-${from}-${to}`}
+                className="network-flow-link"
+                x1={nodes[from][0]}
+                y1={nodes[from][1]}
+                x2={nodes[to][0]}
+                y2={nodes[to][1]}
+                style={{ animationDelay: `${idx * -1.1}s` }}
+              />
+            );
+          })}
+        </g>
+
+        <g>
+          {nodes.map(([cx, cy], index) => {
+            const isMajor = index % 4 === 0;
+            return (
+              <g key={`${cx}-${cy}`}>
+                {isMajor && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={16}
+                    fill="url(#dmg-node-halo)"
+                    className="network-node"
+                    style={{ animationDelay: `${(index % 6) * 0.45}s` }}
+                  />
+                )}
+                <circle
+                  className="network-node"
+                  cx={cx}
+                  cy={cy}
+                  r={isMajor ? 4.2 : 2.5}
+                  fill="currentColor"
+                  style={{ animationDelay: `${(index % 6) * 0.45}s` }}
+                />
+              </g>
+            );
+          })}
         </g>
       </svg>
     </div>

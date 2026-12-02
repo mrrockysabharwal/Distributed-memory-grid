@@ -9,15 +9,15 @@ const sampleWorkers = [
 
 function MasterController() {
   return (
-    <article className="mx-auto flex w-full max-w-sm flex-wrap items-center gap-4 rounded-xl border border-dmg-accent/30 bg-dmg-accent-soft/50 p-4 sm:flex-nowrap sm:p-5">
-      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-dmg-accent text-dmg-accent-text">
+    <article className="mx-auto flex w-full max-w-sm flex-wrap items-center gap-4 rounded-2xl border border-dmg-accent/35 bg-dmg-accent-soft/65 p-4 shadow-md shadow-dmg-glow/10 sm:flex-nowrap sm:p-5">
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-dmg-accent text-dmg-accent-text shadow-sm shadow-dmg-glow/25">
         <Network size={20} aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
-        <h3 className="font-semibold text-dmg-text">Master Controller</h3>
-        <p className="mt-1 text-sm text-dmg-muted">Node ID: master-01</p>
+        <h3 className="font-display font-semibold text-dmg-text">Master Controller</h3>
+        <p className="mt-1 font-mono text-xs text-dmg-muted">Node ID: master-01</p>
       </div>
-      <span className="order-3 ml-[60px] shrink-0 rounded-full border border-dmg-accent/20 bg-dmg-surface/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-dmg-accent sm:order-none sm:ml-0">
+      <span className="order-3 ml-[60px] shrink-0 rounded-full border border-dmg-accent/30 bg-dmg-surface/85 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-dmg-accent sm:order-none sm:ml-0">
         DEMO / SAMPLE
       </span>
     </article>
@@ -28,10 +28,12 @@ function WorkerNode({ id, status }) {
   const isActive = status === "Active";
 
   return (
-    <article className="flex min-h-28 items-center gap-3 rounded-xl border border-dmg-line/15 bg-dmg-surface/80 p-3 backdrop-blur-md sm:p-5">
+    <article className="dmg-card dmg-card-interactive flex min-h-28 items-center gap-3 rounded-xl p-3 sm:p-5">
       <span
-        className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${
-          isActive ? "bg-dmg-accent-soft text-dmg-accent" : "bg-dmg-surface-alt text-dmg-subtle"
+        className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${
+          isActive
+            ? "bg-dmg-accent-soft text-dmg-accent ring-1 ring-dmg-accent/25"
+            : "bg-dmg-surface-alt text-dmg-subtle"
         } hidden sm:grid`}
       >
         <Cpu size={18} aria-hidden="true" />
@@ -50,7 +52,7 @@ function WorkerNode({ id, status }) {
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              isActive ? "bg-dmg-accent" : "bg-dmg-indicator"
+              isActive ? "animate-pulse bg-dmg-accent" : "bg-dmg-indicator"
             }`}
             aria-hidden="true"
           />
@@ -65,7 +67,7 @@ function Connector({ compact = false }) {
   return (
     <div
       aria-hidden="true"
-      className={`text-dmg-accent/45 ${compact ? "h-9" : "h-12"}`}
+      className={`text-dmg-accent/55 ${compact ? "h-9" : "h-12"}`}
     >
       <svg viewBox="0 0 100 48" preserveAspectRatio="none" className="h-full w-full">
         {compact ? (
@@ -76,6 +78,7 @@ function Connector({ compact = false }) {
             strokeDasharray="3 4"
             strokeLinecap="round"
             strokeWidth="1.5"
+            className="topology-flow-path"
           />
         ) : (
           <path
@@ -85,6 +88,7 @@ function Connector({ compact = false }) {
             strokeDasharray="3 4"
             strokeLinecap="round"
             strokeWidth="1.5"
+            className="topology-flow-path"
           />
         )}
       </svg>
@@ -96,16 +100,16 @@ export default function WorkerTopology() {
   return (
     <section
       aria-labelledby="worker-topology-heading"
-      className="rounded-xl border border-dmg-line/15 bg-dmg-surface/75 p-5 backdrop-blur-md sm:p-7"
+      className="dmg-card rounded-2xl p-5 sm:p-7"
     >
       <div className="mb-7 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-dmg-accent">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-dmg-accent">
             Demo data
           </p>
           <h2
             id="worker-topology-heading"
-            className="mt-2 text-lg font-semibold tracking-tight text-dmg-text"
+            className="mt-2 font-display text-lg font-semibold tracking-tight text-dmg-text"
           >
             Worker topology
           </h2>

@@ -9,7 +9,7 @@ export default function WorkerResourceCard({ id, status, cpu, ram }) {
   return (
     <article
       aria-labelledby={`${id}-resource-heading`}
-      className="rounded-xl border border-dmg-line/15 bg-dmg-surface/75 p-5 backdrop-blur-md sm:p-6"
+      className="dmg-card dmg-card-interactive rounded-2xl p-5 sm:p-6"
     >
       <header className="flex items-start justify-between gap-3">
         <div>
@@ -26,13 +26,13 @@ export default function WorkerResourceCard({ id, status, cpu, ram }) {
         <span
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
             isInactive
-              ? "bg-dmg-surface-alt text-dmg-muted"
-              : "bg-dmg-accent-soft text-dmg-accent"
+              ? "border border-dmg-line/15 bg-dmg-surface-alt text-dmg-muted"
+              : "border border-dmg-accent/25 bg-dmg-accent-soft text-dmg-accent"
           }`}
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              isInactive ? "bg-dmg-indicator" : "bg-dmg-accent"
+              isInactive ? "bg-dmg-indicator" : "animate-pulse bg-dmg-accent"
             }`}
             aria-hidden="true"
           />
@@ -48,7 +48,9 @@ export default function WorkerResourceCard({ id, status, cpu, ram }) {
             <div key={key}>
               <div className="mb-2 flex items-center justify-between gap-3">
                 <p className="text-sm font-medium text-dmg-muted">{label}</p>
-                <p className="text-sm font-semibold tabular-nums text-dmg-text">{value}%</p>
+                <p className="font-mono text-sm font-semibold tabular-nums text-dmg-text">
+                  {value}%
+                </p>
               </div>
               <div
                 role="progressbar"
@@ -57,11 +59,13 @@ export default function WorkerResourceCard({ id, status, cpu, ram }) {
                 aria-valuemax={100}
                 aria-valuenow={value}
                 aria-valuetext={`${value}% illustrative sample value`}
-                className="h-2 overflow-hidden rounded-full bg-dmg-surface-alt"
+                className="h-2.5 overflow-hidden rounded-full bg-dmg-surface-alt ring-1 ring-inset ring-dmg-line/10"
               >
                 <div
-                  className={`h-full rounded-full ${
-                    isInactive ? "bg-dmg-indicator" : "bg-dmg-accent"
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    isInactive
+                      ? "bg-dmg-indicator"
+                      : "bg-gradient-to-r from-dmg-accent to-dmg-glow"
                   }`}
                   style={{ width: `${value}%` }}
                 />
@@ -71,7 +75,11 @@ export default function WorkerResourceCard({ id, status, cpu, ram }) {
         })}
       </div>
 
-      <p className={`mt-5 border-t border-dmg-line/10 pt-4 text-xs leading-5 ${isInactive ? "text-dmg-muted" : "text-dmg-subtle"}`}>
+      <p
+        className={`mt-5 border-t border-dmg-line/15 pt-4 text-xs leading-5 ${
+          isInactive ? "text-dmg-muted" : "text-dmg-subtle"
+        }`}
+      >
         {isInactive
           ? "Inactive — zeroes are sample placeholders, not live readings."
           : "Static illustrative values · not live readings"}

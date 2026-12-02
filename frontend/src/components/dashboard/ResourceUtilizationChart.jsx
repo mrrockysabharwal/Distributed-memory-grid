@@ -89,23 +89,27 @@ export default function ResourceUtilizationChart({ metric, range }) {
   const linePoints = points
     .map(({ value }, index) => `${getX(index, points.length)},${getY(value)}`)
     .join(" ");
+  const areaPoints = `${plot.left},${plot.bottom} ${linePoints} ${plot.right},${plot.bottom}`;
+  const gradientId = `${metric}-area-gradient`;
 
   return (
-    <article className="min-w-0 rounded-xl border border-dmg-line/15 bg-dmg-surface/75 p-4 backdrop-blur-md sm:p-5">
-      <header className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between">
+    <article className="dmg-card dmg-card-interactive min-w-0 rounded-2xl p-4 sm:p-6">
+      <header className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
         <h3
           id={`${metric}-utilization-chart-heading`}
-          className="text-base font-semibold text-dmg-text"
+          className="font-display text-base font-semibold text-dmg-text"
         >
           {series.title}
         </h3>
-        <p className="text-xs text-dmg-subtle">{rangeLabel} · sample series</p>
+        <p className="inline-flex w-fit items-center rounded-full border border-dmg-line/15 bg-dmg-surface-alt/75 px-2.5 py-0.5 text-xs font-medium text-dmg-muted">
+          {rangeLabel} · sample series
+        </p>
       </header>
 
-      <div className="mt-4 flex">
+      <div className="mt-5 flex">
         <div
           aria-hidden="true"
-          className="flex h-40 w-8 shrink-0 flex-col justify-between py-0.5 text-[10px] leading-none tabular-nums text-dmg-subtle"
+          className="flex h-40 w-8 shrink-0 flex-col justify-between py-0.5 font-mono text-[10px] leading-none tabular-nums text-dmg-subtle"
         >
           {yTicks.map((tick) => (
             <span key={tick}>{tick}</span>
@@ -119,6 +123,13 @@ export default function ResourceUtilizationChart({ metric, range }) {
           preserveAspectRatio="none"
           className="h-40 min-w-0 flex-1 overflow-visible"
         >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="rgb(var(--dmg-glow))" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="rgb(var(--dmg-glow))" stopOpacity="0.01" />
+            </linearGradient>
+          </defs>
+
           <desc id={`${metric}-utilization-chart-description`}>
             Static illustrative sample data. Focus or hover a point for its time and percentage.
           </desc>
@@ -134,11 +145,13 @@ export default function ResourceUtilizationChart({ metric, range }) {
                 y2={y}
                 stroke="currentColor"
                 strokeDasharray="1 1.5"
-                strokeWidth="0.5"
-                className="text-dmg-line/25"
+                strokeWidth="0.6"
+                className="text-dmg-line/30"
               />
             );
           })}
+
+          <polygon points={areaPoints} fill={`url(#${gradientId})`} />
 
           <polyline
             points={linePoints}
@@ -161,14 +174,14 @@ export default function ResourceUtilizationChart({ metric, range }) {
                 key={time}
                 cx={x}
                 cy={y}
-                r="1.5"
+                r="2"
                 fill="rgb(var(--dmg-surface))"
                 stroke="currentColor"
-                strokeWidth="1.25"
+                strokeWidth="1.5"
                 vectorEffect="non-scaling-stroke"
                 tabIndex="0"
                 aria-label={tooltip}
-                className="text-dmg-accent"
+                className="cursor-pointer text-dmg-accent transition-transform focus:outline-none"
               >
                 <title>{tooltip}</title>
               </circle>
@@ -179,7 +192,7 @@ export default function ResourceUtilizationChart({ metric, range }) {
 
       <div
         aria-hidden="true"
-        className="ml-8 mt-2 flex justify-between text-[10px] leading-none tabular-nums text-dmg-subtle"
+        className="ml-8 mt-2.5 flex justify-between font-mono text-[10px] leading-none tabular-nums text-dmg-subtle"
       >
         {points.map(({ time }) => (
           <span key={time}>{time}</span>
