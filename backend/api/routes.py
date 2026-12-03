@@ -109,6 +109,8 @@ class ClusterState:
         self.job_retry_mgr = JobRetryManager(
             policy=RetryPolicy(max_retries=3, checkpoint_interval_tokens=10),
         )
+        self.generation_engine.prefix_cache_mgr = self.prefix_cache
+        self.generation_engine.job_retry_mgr = self.job_retry_mgr
 
 
 # Global cluster singleton
@@ -223,6 +225,7 @@ async def websocket_inference_stream(websocket: WebSocket, job_id: str):
         cluster.metrics_collector.record(benchmark)
 
         if status != "cancelled":
+            run_stats = cluster.generation_engine.last_run_stats or {}
             await websocket.send_json({
                 "event": "done",
                 "job_id": job_id,
@@ -230,6 +233,9 @@ async def websocket_inference_stream(websocket: WebSocket, job_id: str):
                 "ttft_seconds": round(benchmark.ttft_seconds, 4),
                 "tokens_per_second": round(benchmark.tokens_per_second, 2),
                 "total_latency_seconds": round(benchmark.total_latency_seconds, 4),
+                "prefix_cache_hit": run_stats.get("prefix_cache_hit", False),
+                "matched_prefix_tokens": run_stats.get("matched_prefix_tokens", 0),
+                "retries_used": run_stats.get("retries_used", 0),
             })
 
         # Append to in-memory request history
@@ -250,6 +256,16 @@ async def websocket_inference_stream(websocket: WebSocket, job_id: str):
 
     except WebSocketDisconnect:
         pass
+    except Exception as exc:
+        status = "failed"
+        try:
+            await websocket.send_json({
+                "event": "error",
+                "job_id": job_id,
+                "message": str(exc),
+            })
+        except Exception:
+            pass
     finally:
         cluster.cancelled_jobs.discard(job_id)
         cluster.kv_cache_mgr.clear_request(job_id)
@@ -364,6 +380,7 @@ def get_prometheus_metrics():
 def reset_cluster():
     """Admin endpoint to clear KV cache and reset metrics."""
     cluster.kv_cache_mgr.clear_all()
+    cluster.prefix_cache.clear()
     cluster.cancelled_jobs.clear()
     cluster.requests_map.clear()
     return {"status": "ok", "message": "Cluster cache and state successfully reset."}

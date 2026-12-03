@@ -176,6 +176,14 @@ class KVCacheManager:
             if request_id in self._request_meta:
                 del self._request_meta[request_id]
 
+    def export_request_cache(self, request_id: str) -> Dict[int, Any]:
+        """Return a shallow dict snapshot of cached layer tensors for prefix reuse."""
+        with self._lock:
+            layer_map = self._cache_store.get(request_id)
+            if not layer_map:
+                return {}
+            return dict(layer_map)
+
     def clear_all(self):
         """Clear the entire cache across all requests."""
         with self._lock:

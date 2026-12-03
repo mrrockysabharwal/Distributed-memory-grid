@@ -146,14 +146,16 @@ Aggregate health summary of master scheduler, queue sizes, active requests, and 
 ---
 
 ### 1.6 `POST /models/load`
-Trigger layer partitioning and partition distribution across available worker nodes.
+Trigger layer partitioning and partition distribution across available worker nodes with optional quantization (`fp32`, `fp16`, `int8`) and inter-node activation compression.
 
 **Request Body:**
 ```json
 {
   "model_id": "distilgpt2",
   "total_layers": 12,
-  "strategy": "pipeline_layer"
+  "strategy": "pipeline_layer",
+  "precision": "int8",
+  "activation_compression": "fp16"
 }
 ```
 
@@ -161,12 +163,15 @@ Trigger layer partitioning and partition distribution across available worker no
 ```json
 {
   "status": "success",
-  "message": "Model 'distilgpt2' partitioned across 2 workers.",
+  "message": "Model 'distilgpt2' (INT8) partitioned across 2 workers.",
   "model_id": "distilgpt2",
   "partition_assignments": {
     "worker-1": [0, 1, 2, 3, 4, 5],
     "worker-2": [6, 7, 8, 9, 10, 11]
-  }
+  },
+  "precision": "int8",
+  "memory_savings_percent": 75.0,
+  "compression_ratio": 4.0
 }
 ```
 

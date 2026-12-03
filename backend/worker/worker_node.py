@@ -6,6 +6,7 @@ forward activation execution, and per-request KV cache management.
 Maintained by Member 1 (Distributed Systems Lead) & Member 2 (AI / Model Engineer).
 """
 import os
+import time
 import argparse
 import asyncio
 import logging
@@ -15,6 +16,7 @@ from typing import Optional, Tuple, Any, Dict
 from backend.monitoring.telemetry import get_system_telemetry
 from backend.worker.executor import PartitionExecutor
 from backend.inference.kv_cache import KVCacheManager
+from backend.security.cluster_auth import ClusterAuthManager
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("DMG-Worker")
@@ -39,6 +41,8 @@ class WorkerNode:
         rank: Optional[int] = None,
         world_size: Optional[int] = None,
         distributed_init_method: Optional[str] = None,
+        auth_token: Optional[str] = None,
+        master_secret: Optional[str] = None,
     ):
         self.worker_id = worker_id
         self.port = port
@@ -49,6 +53,8 @@ class WorkerNode:
         self.rank = rank
         self.world_size = world_size
         self.distributed_init_method = distributed_init_method
+        self.auth_token = auth_token or os.environ.get("DMG_JOIN_TOKEN")
+        self.master_secret = master_secret or os.environ.get("DMG_MASTER_SECRET")
         self._nccl_thread: Optional[threading.Thread] = None
 
         self.assigned_layers: Tuple[int, int] = (-1, -1)
@@ -62,6 +68,19 @@ class WorkerNode:
         """Set in-memory or direct reference to MasterController for local runs."""
         self._master_ref = master_controller
 
+    def build_auth_credentials(self) -> Dict[str, Any]:
+        """Compute HMAC-SHA256 join credentials when token and secret are configured."""
+        if not self.auth_token or not self.master_secret:
+            return {}
+        ts = time.time()
+        signer = ClusterAuthManager(master_secret=self.master_secret, require_auth=True)
+        signature = signer.compute_hmac(self.worker_id, self.auth_token, ts)
+        return {
+            "auth_token": self.auth_token,
+            "auth_signature": signature,
+            "auth_timestamp": ts,
+        }
+
     def register(self) -> bool:
         """Register worker with the Master Controller and receive partition assignment."""
         telemetry = get_system_telemetry()
@@ -72,13 +91,20 @@ class WorkerNode:
         logger.info(f"[{self.worker_id}] Registering with Master at {self.master_address}...")
 
         if self._master_ref is not None:
+            auth_kwargs = self.build_auth_credentials()
             res = self._master_ref.register_worker(
                 worker_id=self.worker_id,
                 address=address,
                 device_type=self.device_type,
                 total_memory=total_mem,
                 available_memory=avail_mem,
+                **auth_kwargs,
             )
+            if not res.get("success", True):
+                logger.warning(
+                    f"[{self.worker_id}] Registration rejected by Master: {res.get('reason', 'unknown')}"
+                )
+                return False
             start_l = res.get("assigned_start_layer", -1)
             end_l = res.get("assigned_end_layer", -1)
             self.load_partition(start_l, end_l)
@@ -251,6 +277,8 @@ if __name__ == "__main__":
     parser.add_argument("--rank", type=int, default=int(os.environ["RANK"]) if "RANK" in os.environ else None)
     parser.add_argument("--world-size", type=int, default=int(os.environ["WORLD_SIZE"]) if "WORLD_SIZE" in os.environ else None)
     parser.add_argument("--init-method", default=os.environ.get("DIST_INIT_METHOD", "env://"))
+    parser.add_argument("--auth-token", type=str, default=os.environ.get("DMG_JOIN_TOKEN"))
+    parser.add_argument("--master-secret", type=str, default=os.environ.get("DMG_MASTER_SECRET"))
     args = parser.parse_args()
 
     worker_id = args.worker_id
@@ -261,6 +289,7 @@ if __name__ == "__main__":
         worker_id, args.port, args.master_address, device_type=args.device,
         transport=args.transport, rank=args.rank, world_size=args.world_size,
         distributed_init_method=args.init_method,
+        auth_token=args.auth_token, master_secret=args.master_secret,
     )
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)

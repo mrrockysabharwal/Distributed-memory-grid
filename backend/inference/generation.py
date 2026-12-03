@@ -5,8 +5,9 @@ Maintained by Member 2 (AI / Model Engineer) & Member 3 (Inference Optimization 
 import time
 import math
 import uuid
+import inspect
 import asyncio
-from typing import AsyncGenerator, Optional, List, Tuple, Any
+from typing import AsyncGenerator, Optional, List, Tuple, Any, Dict
 
 try:
     import torch
@@ -23,6 +24,8 @@ except ImportError:
     HAS_NUMPY = False
 
 from backend.inference.kv_cache import KVCacheManager
+from backend.inference.prefix_cache import PrefixCacheManager
+from backend.inference.job_retry import JobRetryManager, RetryReason
 from backend.monitoring.metrics import RequestBenchmark
 
 
@@ -162,18 +165,155 @@ class TokenSampler:
 
 class GenerationEngine:
     """
-    Autoregressive generation loop with KV-cache integration, TTFT tracking,
-    and streaming token yields.
+    Autoregressive generation loop with KV-cache integration, prefix cache reuse,
+    mid-generation checkpoint/retry recovery, TTFT tracking, and streaming token yields.
     """
     def __init__(
         self,
         tokenizer: Any,
         pipeline_forward_fn: Any,
         kv_cache_mgr: Optional[KVCacheManager] = None,
+        prefix_cache_mgr: Optional[PrefixCacheManager] = None,
+        job_retry_mgr: Optional[JobRetryManager] = None,
     ):
         self.tokenizer = tokenizer
         self.pipeline_forward_fn = pipeline_forward_fn
         self.kv_cache_mgr = kv_cache_mgr or KVCacheManager()
+        self.prefix_cache_mgr = prefix_cache_mgr
+        self.job_retry_mgr = job_retry_mgr
+        self.last_run_stats: Dict[str, Any] = {}
+
+    def _encode_prompt(self, prompt: str) -> Any:
+        """Encode text prompt into token IDs preserving backend tensor type."""
+        if hasattr(self.tokenizer, "encode"):
+            return self.tokenizer.encode(prompt, return_tensors="pt" if HAS_TORCH else None)
+        return [1, 2, 3]
+
+    def _decode_token(self, token_id: int) -> str:
+        """Decode a single token ID into string form."""
+        if hasattr(self.tokenizer, "decode"):
+            return self.tokenizer.decode([token_id])
+        return f"tok_{token_id} "
+
+    @staticmethod
+    def _make_single_token_input(reference_input: Any, token_id: int) -> Any:
+        """Create single-token decode input matching the container type of reference_input."""
+        if HAS_TORCH and isinstance(reference_input, torch.Tensor):
+            return torch.tensor([[token_id]], device=reference_input.device)
+        if HAS_NUMPY and isinstance(reference_input, np.ndarray):
+            return np.array([[token_id]])
+        return [token_id]
+
+    @staticmethod
+    def _slice_from_offset(input_ids: Any, offset: int) -> Any:
+        """Slice prompt token IDs starting from offset, always retaining >= 1 token."""
+        if offset <= 0:
+            return input_ids
+        if HAS_TORCH and isinstance(input_ids, torch.Tensor):
+            seq_len = input_ids.shape[-1]
+            start = min(offset, max(0, seq_len - 1))
+            return input_ids[..., start:]
+        if HAS_NUMPY and isinstance(input_ids, np.ndarray):
+            seq_len = input_ids.shape[-1]
+            start = min(offset, max(0, seq_len - 1))
+            return input_ids[..., start:]
+        if isinstance(input_ids, list):
+            if input_ids and isinstance(input_ids[0], list):
+                seq_len = len(input_ids[0])
+                start = min(offset, max(0, seq_len - 1))
+                return [row[start:] for row in input_ids]
+            start = min(offset, max(0, len(input_ids) - 1))
+            return input_ids[start:]
+        return input_ids
+
+    @staticmethod
+    def _classify_failure(exc: Exception) -> RetryReason:
+        """Map runtime exceptions to structured RetryReason categories."""
+        msg = str(exc).lower()
+        if isinstance(exc, MemoryError) or "oom" in msg or "out of memory" in msg:
+            return RetryReason.OOM_ERROR
+        if isinstance(exc, TimeoutError) or "timeout" in msg:
+            return RetryReason.TIMEOUT
+        if isinstance(exc, (ConnectionError, OSError)) or "network" in msg or "connection" in msg:
+            return RetryReason.NETWORK_ERROR
+        return RetryReason.WORKER_CRASH
+
+    def _prepare_execution(self, req_id: str, prompt: str) -> Tuple[Any, int, int, Any, List[int], bool]:
+        """Prepare initial input tensors, prefix cache lookup, and retry/resume state."""
+        input_ids = self._encode_prompt(prompt)
+        prompt_len = input_ids.shape[-1] if hasattr(input_ids, "shape") else len(input_ids)
+
+        matched_len = 0
+        prefix_hit = False
+        generated_ids: List[int] = []
+        resumed_from = 0
+
+        if self.job_retry_mgr is not None:
+            if self.job_retry_mgr.get_job_state(req_id) == "retrying":
+                resume = self.job_retry_mgr.get_resume_state(req_id)
+                if resume["has_checkpoint"]:
+                    generated_ids = list(resume["generated_so_far"])
+                    resumed_from = resume["resume_from_token"]
+            else:
+                self.job_retry_mgr.register_job(req_id, prompt_tokens=prompt_len)
+
+        if generated_ids:
+            curr_input = self._make_single_token_input(input_ids, generated_ids[-1])
+        else:
+            curr_input = input_ids
+            if self.prefix_cache_mgr is not None:
+                match = self.prefix_cache_mgr.match_prefix(input_ids)
+                if match.get("cache_hit"):
+                    prefix_hit = True
+                    matched_len = match["matched_length"]
+                    self.prefix_cache_mgr.populate_kv_cache(req_id, match)
+                    curr_input = self._slice_from_offset(input_ids, matched_len)
+
+        return input_ids, prompt_len, matched_len, curr_input, generated_ids, prefix_hit
+
+    def _maybe_store_prefix(self, req_id: str, input_ids: Any, already_exact_hit: bool) -> None:
+        """Persist KV cache states produced during prefill for future prefix hits."""
+        if self.prefix_cache_mgr is None or already_exact_hit:
+            return
+        snapshot = self.kv_cache_mgr.export_request_cache(req_id)
+        if snapshot:
+            self.prefix_cache_mgr.store_prefix(input_ids, snapshot)
+
+    def _maybe_checkpoint(self, req_id: str, generated_ids: List[int], prompt_len: int) -> None:
+        """Save generation checkpoint at configured token intervals."""
+        if self.job_retry_mgr is None:
+            return
+        pos = len(generated_ids)
+        if self.job_retry_mgr.should_checkpoint(req_id, pos):
+            cached = self.kv_cache_mgr.export_request_cache(req_id)
+            layers = sorted(cached.keys()) if cached else None
+            self.job_retry_mgr.checkpoint(
+                request_id=req_id,
+                token_position=pos,
+                generated_token_ids=generated_ids,
+                kv_cache_layers=layers,
+                prompt_tokens=prompt_len,
+            )
+
+    def _forward_accepts_request_args(self) -> bool:
+        fn = self.pipeline_forward_fn
+        return hasattr(fn, "__code__") and "is_prefill" in fn.__code__.co_varnames
+
+    async def _call_forward_async(self, curr_input: Any, req_id: str, is_prefill: bool) -> Any:
+        if self._forward_accepts_request_args():
+            return await self.pipeline_forward_fn(curr_input, request_id=req_id, is_prefill=is_prefill)
+        return await self.pipeline_forward_fn(curr_input)
+
+    def _call_forward_sync(self, curr_input: Any, req_id: str, is_prefill: bool) -> Any:
+        if inspect.iscoroutinefunction(self.pipeline_forward_fn):
+            loop = asyncio.new_event_loop()
+            try:
+                return loop.run_until_complete(self._call_forward_async(curr_input, req_id, is_prefill))
+            finally:
+                loop.close()
+        if self._forward_accepts_request_args():
+            return self.pipeline_forward_fn(curr_input, request_id=req_id, is_prefill=is_prefill)
+        return self.pipeline_forward_fn(curr_input)
 
     async def stream_generate(
         self,
@@ -186,35 +326,54 @@ class GenerationEngine:
         request_id: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         """
-        Stream generated tokens with KV-cache optimization and TTFT measurement.
+        Stream generated tokens with KV-cache optimization, prefix reuse,
+        checkpointed mid-generation retry, and TTFT measurement.
         """
         req_id = request_id or str(uuid.uuid4())
         benchmark = RequestBenchmark(request_id=req_id)
 
-        # Encode input prompt
-        if hasattr(self.tokenizer, "encode"):
-            input_ids = self.tokenizer.encode(prompt, return_tensors="pt" if HAS_TORCH else None)
-        else:
-            # Fallback mock encoding
-            input_ids = [1, 2, 3]
-
-        prompt_len = input_ids.shape[-1] if hasattr(input_ids, "shape") else len(input_ids)
+        input_ids, prompt_len, matched_len, curr_input, generated_ids, prefix_hit = (
+            self._prepare_execution(req_id, prompt)
+        )
         benchmark.prompt_tokens = prompt_len
+        resumed_from = len(generated_ids)
+        retries_used = 0
+        exact_hit = prefix_hit and matched_len >= prompt_len
 
-        generated_ids: List[int] = []
-        curr_input = input_ids
+        self.last_run_stats = {
+            "request_id": req_id,
+            "prefix_cache_hit": prefix_hit,
+            "matched_prefix_tokens": matched_len,
+            "resumed_from_token": resumed_from,
+            "retries_used": 0,
+        }
 
         try:
-            for step in range(max_new_tokens):
-                is_prefill = (step == 0)
+            for step in range(resumed_from, max_new_tokens):
+                is_prefill = (step == 0 and not prefix_hit)
 
-                # Forward pass: pass is_prefill flag and request_id so workers can retrieve/update KV cache
-                if hasattr(self.pipeline_forward_fn, "__code__") and "is_prefill" in self.pipeline_forward_fn.__code__.co_varnames:
-                    logits = await self.pipeline_forward_fn(curr_input, request_id=req_id, is_prefill=is_prefill)
-                else:
-                    logits = await self.pipeline_forward_fn(curr_input)
+                while True:
+                    try:
+                        logits = await self._call_forward_async(curr_input, req_id, is_prefill)
+                        break
+                    except Exception as exc:
+                        if self.job_retry_mgr is None:
+                            raise
+                        decision = self.job_retry_mgr.report_failure(
+                            req_id,
+                            reason=self._classify_failure(exc),
+                            error_message=str(exc),
+                        )
+                        if not decision["should_retry"]:
+                            raise
+                        retries_used += 1
+                        self.last_run_stats["retries_used"] = retries_used
+                        if decision["delay_seconds"] > 0:
+                            await asyncio.sleep(decision["delay_seconds"])
 
-                # Sample next token
+                if step == 0:
+                    self._maybe_store_prefix(req_id, input_ids, exact_hit)
+
                 next_token = TokenSampler.sample(
                     logits,
                     temperature=temperature,
@@ -224,37 +383,24 @@ class GenerationEngine:
                     generated_token_ids=generated_ids,
                 )
 
-                # Check EOS
                 eos_id = getattr(self.tokenizer, "eos_token_id", None)
                 if eos_id is not None and next_token == eos_id:
                     break
 
                 generated_ids.append(next_token)
+                self._maybe_checkpoint(req_id, generated_ids, prompt_len)
 
-                # Mark TTFT on first generated token
-                if step == 0:
+                if step == resumed_from:
                     benchmark.mark_first_token()
 
-                # Decode token to string and stream
-                if hasattr(self.tokenizer, "decode"):
-                    token_str = self.tokenizer.decode([next_token])
-                else:
-                    token_str = f"tok_{next_token} "
+                yield self._decode_token(next_token)
+                curr_input = self._make_single_token_input(input_ids, next_token)
 
-                yield token_str
-
-                # For subsequent decode steps:
-                # With KV cache, only the single newly generated token is passed into next forward pass!
-                if HAS_TORCH and isinstance(input_ids, torch.Tensor):
-                    curr_input = torch.tensor([[next_token]], device=input_ids.device)
-                elif HAS_NUMPY and isinstance(input_ids, np.ndarray):
-                    curr_input = np.array([[next_token]])
-                else:
-                    curr_input = [next_token]
+            if self.job_retry_mgr is not None:
+                self.job_retry_mgr.mark_completed(req_id)
 
         finally:
             benchmark.mark_end(len(generated_ids))
-            # Clean up KV cache for this completed request
             self.kv_cache_mgr.clear_request(req_id)
 
     def generate(
@@ -268,38 +414,53 @@ class GenerationEngine:
         request_id: Optional[str] = None,
     ) -> List[str]:
         """
-        Synchronous token generation using pipeline forward function.
+        Synchronous token generation with prefix cache reuse and checkpointed retry.
         """
-        import inspect
         req_id = request_id or str(uuid.uuid4())
         benchmark = RequestBenchmark(request_id=req_id)
 
-        if hasattr(self.tokenizer, "encode"):
-            input_ids = self.tokenizer.encode(prompt, return_tensors="pt" if HAS_TORCH else None)
-        else:
-            input_ids = [1, 2, 3]
-
-        prompt_len = input_ids.shape[-1] if hasattr(input_ids, "shape") else len(input_ids)
+        input_ids, prompt_len, matched_len, curr_input, generated_ids, prefix_hit = (
+            self._prepare_execution(req_id, prompt)
+        )
         benchmark.prompt_tokens = prompt_len
+        resumed_from = len(generated_ids)
+        retries_used = 0
+        exact_hit = prefix_hit and matched_len >= prompt_len
 
-        generated_ids: List[int] = []
-        tokens_out: List[str] = []
-        curr_input = input_ids
+        self.last_run_stats = {
+            "request_id": req_id,
+            "prefix_cache_hit": prefix_hit,
+            "matched_prefix_tokens": matched_len,
+            "resumed_from_token": resumed_from,
+            "retries_used": 0,
+        }
+        tokens_out: List[str] = [self._decode_token(tid) for tid in generated_ids]
 
         try:
-            for step in range(max_new_tokens):
-                is_prefill = (step == 0)
+            for step in range(resumed_from, max_new_tokens):
+                is_prefill = (step == 0 and not prefix_hit)
 
-                # Forward pass
-                if inspect.iscoroutinefunction(self.pipeline_forward_fn):
-                    # For coroutine functions in sync mode
-                    loop = asyncio.new_event_loop()
+                while True:
                     try:
-                        logits = loop.run_until_complete(self.pipeline_forward_fn(curr_input))
-                    finally:
-                        loop.close()
-                else:
-                    logits = self.pipeline_forward_fn(curr_input)
+                        logits = self._call_forward_sync(curr_input, req_id, is_prefill)
+                        break
+                    except Exception as exc:
+                        if self.job_retry_mgr is None:
+                            raise
+                        decision = self.job_retry_mgr.report_failure(
+                            req_id,
+                            reason=self._classify_failure(exc),
+                            error_message=str(exc),
+                        )
+                        if not decision["should_retry"]:
+                            raise
+                        retries_used += 1
+                        self.last_run_stats["retries_used"] = retries_used
+                        if decision["delay_seconds"] > 0:
+                            time.sleep(decision["delay_seconds"])
+
+                if step == 0:
+                    self._maybe_store_prefix(req_id, input_ids, exact_hit)
 
                 next_token = TokenSampler.sample(
                     logits,
@@ -315,22 +476,16 @@ class GenerationEngine:
                     break
 
                 generated_ids.append(next_token)
-                if step == 0:
+                self._maybe_checkpoint(req_id, generated_ids, prompt_len)
+
+                if step == resumed_from:
                     benchmark.mark_first_token()
 
-                if hasattr(self.tokenizer, "decode"):
-                    token_str = self.tokenizer.decode([next_token])
-                else:
-                    token_str = f"tok_{next_token} "
+                tokens_out.append(self._decode_token(next_token))
+                curr_input = self._make_single_token_input(input_ids, next_token)
 
-                tokens_out.append(token_str)
-
-                if HAS_TORCH and isinstance(input_ids, torch.Tensor):
-                    curr_input = torch.tensor([[next_token]], device=input_ids.device)
-                elif HAS_NUMPY and isinstance(input_ids, np.ndarray):
-                    curr_input = np.array([[next_token]])
-                else:
-                    curr_input = [next_token]
+            if self.job_retry_mgr is not None:
+                self.job_retry_mgr.mark_completed(req_id)
 
             return tokens_out
         finally:

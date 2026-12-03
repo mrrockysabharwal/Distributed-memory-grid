@@ -36,8 +36,9 @@ distributed-memory-grid/
 ├── backend/
 │   ├── master/          # Worker registry, scheduler, cluster coordinator
 │   ├── worker/          # Worker node daemon and layer executor
-│   ├── distributed/     # Tensor serialization and inter-node communicator
-│   ├── inference/       # HF model slicing, autoregressive generation, KV cache
+│   ├── distributed/     # Tensor serialization, tensor parallelism, and communicator
+│   ├── inference/       # Model slicing, quantization, prefix cache, retry, KV cache
+│   ├── security/        # HMAC cluster authentication and worker join tokens
 │   ├── api/             # FastAPI gateway and WebSocket streaming routes
 │   └── monitoring/      # psutil/NVML telemetry, TTFT and tokens/sec metrics
 ├── frontend/            # React + Vite + Tailwind dashboard & chat console
@@ -80,10 +81,15 @@ distributed-memory-grid/
 
 ### REST & WebSocket Gateway
 - `POST /api/inference/generate` - Submit prompt for generation
+- `POST /api/inference/cancel/{job_id}` - Cancel active/queued job and free KV cache
+- `GET /api/inference/history` - Recent inference job execution history
 - `GET /api/workers` - List registered workers, assigned partitions, and health
 - `GET /api/cluster/status` - Cluster health and master node telemetry
-- `POST /api/models/load` - Trigger model weight download and partition loading
-- `GET /api/metrics` - TTFT, tokens/sec, and per-worker memory metrics
+- `POST /api/models/load` - Load & partition model with `precision` (`fp32`/`fp16`/`int8`) and `activation_compression`
+- `GET /api/metrics` & `GET /api/metrics/prometheus` - TTFT, tokens/sec, and Prometheus telemetry
+- `POST /api/admin/auth/token`, `POST /api/admin/auth/register`, `GET /api/admin/auth/audit` - HMAC worker join auth
+- `GET /api/cache/prefix/stats`, `POST /api/cache/prefix/clear` - Prefix KV-cache reuse management
+- `GET /api/admin/retry/stats`, `GET /api/admin/retry/dead-letter` - Checkpointed retry & dead-letter queue
 - `WS /ws/inference/{job_id}` - Real-time token streaming channel
 
 ### gRPC Control & Data RPCs
@@ -124,14 +130,25 @@ python -m backend.api.main
 
 ### 5. Launch Worker Nodes
 ```bash
-# Terminal 1: Worker 1
+# Terminal 1: Worker 1 (optional --auth-token & --master-secret for HMAC cluster join)
 python -m backend.worker.worker_node --worker-id worker-1 --port 50052
 
 # Terminal 2: Worker 2
 python -m backend.worker.worker_node --worker-id worker-2 --port 50053
 ```
 
-### 6. Run via Docker Compose
+### 6. CLI Management & Quantized Loading
+```bash
+python -m backend.cli status
+python -m backend.cli workers
+python -m backend.cli load-model --model-id distilgpt2 --layers 12 --precision int8 --activation-compression fp16
+python -m backend.cli generate "Distributed memory systems" --tokens 25
+python -m backend.cli auth create-token --ttl 3600
+python -m backend.cli cache prefix-stats
+python -m backend.cli retry dead-letter
+```
+
+### 7. Run via Docker Compose
 ```bash
 docker compose up --build
 ```
