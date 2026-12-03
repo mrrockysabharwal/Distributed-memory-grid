@@ -174,3 +174,4 @@ def test_clear_prefix_cache():
     assert prefix_mgr._entry_count == 0
     result = prefix_mgr.match_prefix([1, 2])
     assert result["cache_hit"] is False
+

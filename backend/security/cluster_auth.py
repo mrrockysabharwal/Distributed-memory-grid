@@ -300,3 +300,4 @@ class ClusterAuthManager:
             "authorized_workers": len(self._authorized_workers),
             "total_audit_events": len(self._audit_log),
         }
+

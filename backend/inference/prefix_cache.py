@@ -299,3 +299,4 @@ class PrefixCacheManager:
             "max_entries": self.max_entries,
             "min_prefix_length": self.min_prefix_length,
         }
+

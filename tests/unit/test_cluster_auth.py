@@ -181,3 +181,4 @@ def test_auth_stats():
     assert stats["active_tokens"] == 2
     assert stats["require_auth"] is True
     assert stats["authorized_workers"] == 0
+
