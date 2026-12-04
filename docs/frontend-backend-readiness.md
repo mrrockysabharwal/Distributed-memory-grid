@@ -2,9 +2,9 @@
 
 ## Summary
 
-The repository has a usable frontend API client and working source-level contracts for account registration, login, inference-job creation/retrieval, worker listing, and metrics retrieval. Registration and login are currently used by the UI. The data pages do not call the other services, so there is not yet a live frontend-to-backend data integration.
+The frontend uses the API client for registration/login and now has authenticated inference-job creation and owner-scoped job-detail lookup. Worker, metrics, and model views remain disconnected or placeholders. The inference API stores queued job records only; actual execution and real streaming are not implemented.
 
-The default local URLs and CORS settings are compatible when the frontend is served from Vite's default `http://localhost:5173` origin and the API is available at `http://localhost:8000`. This is a configuration/source assessment, not confirmation of a running server or a browser request. Actual inference execution, connected workers, live metrics, and authenticated streaming are not implemented end to end.
+The default local URLs and CORS settings are compatible when the frontend is served from Vite's default `http://localhost:5173` origin and the API is available at `http://localhost:8000`. The Phase 4 browser checks used mocked API responses; no real inference jobs were created in the persistent development database. Actual inference execution, connected workers, live metrics, and authenticated streaming are not implemented end to end.
 
 ## Architecture
 
@@ -14,7 +14,7 @@ The default local URLs and CORS settings are compatible when the frontend is ser
 - `main.jsx` mounts `BrowserRouter` and `AuthProvider`. All pages except `/login` are inside the client-side `ProtectedRoute`.
 - `services/api.js` is a `fetch`-based client with URL-encoded and JSON request support, timeout/abort handling, and `ApiError` failures. The `auth`, `jobs`, `metrics`, `models`, `workers`, and `tokenStorage` modules provide the service boundary.
 - `AuthContext` uses the auth service; access tokens are stored in browser `sessionStorage`. Protected service calls receive a token explicitly; the API client does not read storage or attach the token automatically.
-- `useApi` provides request, loading/error state, cancellation, and logout on an authenticated `401`, but the routed data pages do not currently use it.
+- `useApi` provides request, loading/error state, cancellation, and logout on an authenticated `401`. The Inference and Job History pages use it for authenticated job create/detail requests.
 
 ### Backend
 
@@ -52,7 +52,7 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 | Frontend service / page | Backend operation | Current status |
 |---|---|---|
 | `auth.js` used by `AuthPage` | `POST /api/auth/register` (JSON `{email, password}`); `POST /api/auth/login` (URL-encoded `username`, `password`) | Paths and request encodings match FastAPI. Registration returns a safe user record but does not log the user in. Login checks bearer token type and local JWT shape/expiry, then `AuthContext` stores it. |
-| `jobs.js` | `POST /api/inference/generate`; `GET /api/inference/jobs/{job_id}` | Paths, methods, and explicit token forwarding match. Creation stores a `queued` job; it does not dispatch work. Retrieval is owner-scoped. No routed page calls these functions. |
+| `jobs.js` | `POST /api/inference/generate`; `GET /api/inference/jobs/{job_id}` | Paths, methods, request encodings, and explicit token forwarding match. Inference submits the prompt and displays the returned ID/status. Job History retrieves details by manually entered ID. Creation stores a `queued` job; it does not dispatch work. Retrieval is owner-scoped. |
 | `workers.js` | `GET /api/workers` | Wrapper matches the route and forwards a supplied token. The route returns two hardcoded workers. No routed page calls it. |
 | `metrics.js` | `GET /api/metrics` | Wrapper matches the route and forwards a supplied token. The route returns fixed demonstration values. No routed page calls it. |
 | `models.js` | Backend only: `POST /api/models/load` | No frontend operation. The backend route always responds `501`; there is no model catalog/detail route. |
@@ -67,13 +67,13 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 - **Dashboard:** `pages/Dashboard.jsx` uses local sample cluster counts, job counts, performance figures, resource summaries, and worker readings. Its charts, topology, and benchmark comparison also use local samples. The page labels them as illustrative/demo values; none are fetched from the API.
 - **Workers:** the page is an empty state and does not call `listWorkers`.
 - **Models:** the page is an empty catalog state; no model data is fetched.
-- **Inference:** the form only validates the local prompt and explicitly reports that it was not sent. It does not call job creation or open a WebSocket.
-- **Job History:** an empty state; there is no backend list-jobs endpoint or frontend service to populate it.
+- **Inference:** submits a prompt to create a queued job record; it does not poll, execute inference, or open a WebSocket. The displayed job ID/status come from the API response.
+- **Job History:** retrieves one job by ID. There is no backend list endpoint, so it cannot show a list of the user's jobs.
 - **Backend responses:** worker records and metrics are fixed examples; `cluster/status` mixes local-process telemetry with fixed cluster fields; WebSocket output is fixed sample text.
 
 ## Mismatches, blockers, and risks
 
-1. **Not yet end-to-end:** only registration/login are called from routed pages. The API client and data services exist, but no live view uses them.
+1. **Not fully end-to-end:** registration/login and job creation/detail lookup are wired into routed pages. Worker, metrics, model, and dashboard data remain unconnected, and no live backend browser flow was run for Phase 4.
 2. **API base-path convention:** the configured base must include `/api`; an origin-only override silently addresses the wrong paths. No Vite proxy compensates for this.
 3. **Vite port/origin variation:** because port and strict-port behavior are not configured, Vite may serve from a different port when 5173 is occupied. That origin will fail the default exact-match CORS allowlist unless backend configuration is updated.
 4. **No live inference lifecycle:** job creation only persists a queued record. No route dispatches it to the generation engine, updates its status/output, or handles duplicate caller-supplied `request_id` values as a controlled conflict.
@@ -91,7 +91,7 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 - Backend API contract/auth tests: `python -m pytest tests/unit/test_auth_api.py tests/unit/test_api_protection.py tests/unit/test_inference_jobs.py`. These use FastAPI `TestClient` and temporary databases for API fixtures; they verify server-side behavior, not browser CORS or frontend service calls.
 - Backend configuration tests: `python -m pytest tests/unit/test_config.py`. They cover the default Vite CORS origin and validation/override of configured origins, but do not exercise CORS middleware preflight.
 - Frontend production compile: from `frontend\`, run `npm run build`. `frontend/package.json` has no test or end-to-end script; a successful build does not demonstrate backend connectivity.
-- No HTTP/WebSocket live check or browser-based frontend/backend integration script was found. Use an actual browser-origin request (including preflight and bearer-authenticated calls) as a future integration check; this audit did not run one.
+- There is no committed browser integration test script. Phase 4 used temporary in-browser mocked responses to verify the job create/detail UI and bearer forwarding; it did not test a live browser-origin API request.
 
 ## Prioritized implementation plan for remaining integration phases
 
@@ -101,7 +101,7 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 4. **Complete the job execution lifecycle before wiring inference UI.** Connect job creation to model execution and status/output persistence; define duplicate request ID, failure, cancellation, and retrieval/list semantics. Add a user-scoped job-list endpoint for Job History.
 5. **Secure and specify streaming before consuming it.** Require a browser-appropriate authenticated connection, validate job ownership/existence, define event/error/terminal schemas, and stream actual generation output linked to job lifecycle.
 6. **Add missing model and identity contracts.** Define authenticated current-user and model catalog/detail behavior. Keep model-load controls unavailable until its request/response and administrative authorization are implemented.
-7. **Integrate the pages incrementally.** Start with health/cluster status and worker/metrics views using explicit API states; then wire job history and inference only after their backend contracts are operational. Keep any remaining demo content clearly labelled rather than presenting it as live.
+7. **Continue page integration incrementally.** The current job create/detail flow is record-only. Connect health/cluster status and worker/metrics views only against real contracts, and keep remaining demo content clearly labelled.
 
 ## Phase 1 audit limits
 
@@ -178,5 +178,37 @@ These are ephemeral browser checks, not committed test files. The error cases we
 - Existing frontend test files/scripts: **none found**. No frontend test runner was added.
 - Backend tests and live backend auth were **not run** for Phase 3. No backend code, database records, or migrations were changed.
 - UI, theme, and responsive layout were not changed.
-- Remaining test limitation: 401/403 behavior is verified with synthetic hook errors, not live API responses. Current routed data pages do not call `useApi`, so those error paths are not exercised by normal page requests yet.
+- Remaining test limitation at the end of Phase 3: 401/403 behavior was verified with synthetic hook errors, not live API responses. Phase 4 now exercises `useApi` from the Inference and Job History pages, but no live 401/403 response was tested.
 - Remaining security limitation: browser-side JWT checks are not signature verification; backend verification remains authoritative. No `/auth/me` endpoint is available or used.
+
+## Phase 4 — Inference job integration
+
+### Contract and implementation
+
+`InferencePage.jsx` is not present; the routed page is `frontend/src/pages/Inference.jsx`.
+
+- The inference form calls the existing `createInferenceJob` service through `useApi`, passing the access token from `tokenStorage` and the hook's abort signal. It submits JSON containing the trimmed `prompt`; backend defaults provide `model_id=distilgpt2`, `max_new_tokens=50`, and `temperature=0.7`. It does not send an optional `request_id`.
+- A successful POST displays the returned `job_id`, raw backend `status`, and returned model ID. It explicitly states that a stored queued record does not mean model execution or generated output.
+- Job History accepts a manually entered job ID and calls the existing `getInferenceJob` service with the stored token. It displays the returned ID, status, model, settings, and timestamps; actual output is shown only if the API returns a non-empty output value. It has no list/cancel behavior because those endpoints do not exist.
+- Both views show loading, error, and empty/validation states. Errors use the safe messages from `useApi`; the inference POST has no automatic retry to avoid accidentally creating duplicate jobs after an uncertain network failure.
+- No worker activity, progress, completion, or WebSocket output is fabricated. No backend code, dependencies, or database records were changed.
+
+### Phase 4 verification results
+
+| Check | Result | Live or mocked |
+|---|---|---|
+| `npm run build` (from `frontend\`) | **Passed** with Vite 8.4.0; 1,483 modules transformed. | Local production build. |
+| `python -m pytest tests/unit/test_inference_jobs.py -q` | **9 passed.** The suite validates authenticated create/retrieve contracts, queued persistence, ownership, unauthenticated rejection, and not-found behavior. Its fixtures use temporary SQLite databases. | FastAPI application code through `TestClient`; no persistent development DB jobs. |
+| Empty inference prompt | **Passed.** Validation appeared and no API request was made. | Browser with mocked `fetch`. |
+| Create queued job | **Passed.** Mock observed `POST /api/inference/generate`, JSON content type/body with the prompt, and bearer authorization. Loading state appeared; the returned mock ID and `queued` status were displayed with the no-execution notice. | Browser with mocked `fetch`; no real job created. |
+| Retrieve job details | **Passed.** Mock observed `GET /api/inference/jobs/mock-job-101` with bearer authorization. Loading state appeared; the returned job fields and no-output notice were displayed. | Browser with mocked `fetch`. |
+| Missing job | **Passed.** Mock `404` was shown as the safe not-found error state, with authenticated GET path. | Browser with mocked `fetch`. |
+
+No live inference request was sent. The browser checks did not exercise the real API/CORS path or create a persistent job.
+
+### Remaining limitations
+
+- There is no job-list or cancellation endpoint; Job History requires the user to paste a job ID.
+- A job is persisted with the current queued status, but the backend does not execute it, update a real lifecycle, or generate output. The advertised WebSocket is intentionally not used because it emits mock tokens.
+- No model catalog is available and model loading returns `501`; the page uses the backend defaults rather than offering model selection.
+- Browser verification is ad hoc/mocked; no frontend test suite is configured. Backend contract tests run against an isolated test database, not the live development database.
