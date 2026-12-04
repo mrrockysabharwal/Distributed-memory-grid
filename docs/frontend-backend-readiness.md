@@ -1,0 +1,108 @@
+# Frontend–Backend Integration Readiness
+
+## Summary
+
+The repository has a usable frontend API client and working source-level contracts for account registration, login, inference-job creation/retrieval, worker listing, and metrics retrieval. Registration and login are currently used by the UI. The data pages do not call the other services, so there is not yet a live frontend-to-backend data integration.
+
+The default local URLs and CORS settings are compatible when the frontend is served from Vite's default `http://localhost:5173` origin and the API is available at `http://localhost:8000`. This is a configuration/source assessment, not confirmation of a running server or a browser request. Actual inference execution, connected workers, live metrics, and authenticated streaming are not implemented end to end.
+
+## Architecture
+
+### Frontend
+
+- React 18 single-page application, built and served by Vite 8; React Router defines `/login`, `/`, `/workers`, `/models`, `/inference`, and `/jobs`.
+- `main.jsx` mounts `BrowserRouter` and `AuthProvider`. All pages except `/login` are inside the client-side `ProtectedRoute`.
+- `services/api.js` is a `fetch`-based client with URL-encoded and JSON request support, timeout/abort handling, and `ApiError` failures. The `auth`, `jobs`, `metrics`, `models`, `workers`, and `tokenStorage` modules provide the service boundary.
+- `AuthContext` uses the auth service; access tokens are stored in browser `sessionStorage`. Protected service calls receive a token explicitly; the API client does not read storage or attach the token automatically.
+- `useApi` provides request, loading/error state, cancellation, and logout on an authenticated `401`, but the routed data pages do not currently use it.
+
+### Backend
+
+- FastAPI application in `backend/api/main.py`; the API router is mounted at `/api`, with public `GET /health` at the root. FastAPI's default interactive docs are available at `/docs` when the service is running.
+- Authentication and user/job persistence use SQLAlchemy and the configured database (SQLite by default). Protected HTTP routes validate bearer JWTs and scope job retrieval to the owner.
+- The master controller, worker process, registry, model loader, generation engine, and metrics collector exist as separate foundations. They are not wired into the HTTP routes as a functioning distributed inference system.
+- `docker-compose.yml` starts the master controller and two worker processes. Its `master` command overrides the Dockerfile's API command, so the Compose configuration does not start the FastAPI gateway despite publishing port 8000.
+
+## Development URLs and configuration assumptions
+
+| Component | Local URL / setting | Source and assumptions |
+|---|---|---|
+| Vite frontend | `http://localhost:5173` by default | `vite.config.js` only registers the React plugin; it does not set `server.host`, `server.port`, `server.strictPort`, or a proxy. Vite may choose another port if 5173 is occupied. |
+| FastAPI gateway | `http://localhost:8000` | Backend defaults are `HOST=0.0.0.0` and `PORT=8000`. `python -m backend.api.main` starts the gateway when settings validate. |
+| API base URL | `http://localhost:8000/api` | Both `frontend/.env.example` and the fallback in `services/api.js` use this value. `VITE_API_BASE_URL` can override it. The override must include `/api`; an origin-only value such as `http://localhost:8000` would target `/auth/...` and `/workers` rather than `/api/auth/...` and `/api/workers`. |
+| Health check | `http://localhost:8000/health` | Public liveness response. It does not check database, workers, or inference readiness. |
+
+The frontend environment file and backend `.env` are separate. Vite reads `VITE_API_BASE_URL` from its environment files when starting/building; `.env.example` is an example and is not automatically loaded as the active environment file. Backend startup additionally depends on valid backend settings, including a non-placeholder JWT signing secret. No active `.env` values were inspected or reproduced for this audit.
+
+No Vite development proxy is configured. Browser calls go directly to the configured API URL. With the default URLs, the request is cross-origin because the ports differ, so successful browser access depends on backend CORS middleware.
+
+## CORS compatibility
+
+**Compatible for the default Vite origin, subject to runtime configuration.**
+
+- `backend/core/config.py` defaults `CORS_ORIGINS` to `["http://localhost:5173"]`; `backend/api/main.py` applies that list as `allow_origins`, with credentials, methods, and headers enabled.
+- The frontend's default origin is the same exact origin. The API client sends JSON content type for JSON bodies and sends an `Authorization` header when a service caller supplies a token; the backend CORS middleware permits those headers and methods.
+- The origin comparison is exact. `http://127.0.0.1:5173`, a different Vite port, or another frontend host is not covered by the default. Configure `CORS_ORIGINS` for the actual browser origin in those cases. The settings validator rejects wildcard origins.
+- If environment overrides replace `CORS_ORIGINS`, compatibility depends on those configured values. No live OPTIONS preflight or browser request was run to verify the effective runtime settings.
+
+## Existing API integration status
+
+The route paths below assume the default `/api` base URL. Service wrappers use relative paths and, except for auth calls, return parsed responses without full runtime schema validation.
+
+| Frontend service / page | Backend operation | Current status |
+|---|---|---|
+| `auth.js` used by `AuthPage` | `POST /api/auth/register` (JSON `{email, password}`); `POST /api/auth/login` (URL-encoded `username`, `password`) | Paths and request encodings match FastAPI. Registration returns a safe user record but does not log the user in. Login checks bearer token type and local JWT shape/expiry, then `AuthContext` stores it. |
+| `jobs.js` | `POST /api/inference/generate`; `GET /api/inference/jobs/{job_id}` | Paths, methods, and explicit token forwarding match. Creation stores a `queued` job; it does not dispatch work. Retrieval is owner-scoped. No routed page calls these functions. |
+| `workers.js` | `GET /api/workers` | Wrapper matches the route and forwards a supplied token. The route returns two hardcoded workers. No routed page calls it. |
+| `metrics.js` | `GET /api/metrics` | Wrapper matches the route and forwards a supplied token. The route returns fixed demonstration values. No routed page calls it. |
+| `models.js` | Backend only: `POST /api/models/load` | No frontend operation. The backend route always responds `501`; there is no model catalog/detail route. |
+| No frontend service | `GET /api/cluster/status` | Authenticated route exists, but its worker/request counts and cluster state are hardcoded. No frontend service or page calls it. |
+| No frontend service | `GET /health` | Public root liveness endpoint exists; no frontend health service or request is wired. |
+| No frontend WebSocket client | `WS /api/ws/inference/{job_id}` | Route exists, but is unauthenticated, does not verify job existence/ownership, and emits a fixed demonstration token sequence. Job creation's `websocket_url` is not consumed. |
+
+`tokenStorage.js` checks JWT structure and expiry in the browser, but does not verify signatures; the backend performs authoritative JWT validation. `AuthContext.currentUser` remains `null`, and there is no current-user endpoint, token refresh, or revocation mechanism. The frontend route guard is not a substitute for backend authorization.
+
+## Static and placeholder content
+
+- **Dashboard:** `pages/Dashboard.jsx` uses local sample cluster counts, job counts, performance figures, resource summaries, and worker readings. Its charts, topology, and benchmark comparison also use local samples. The page labels them as illustrative/demo values; none are fetched from the API.
+- **Workers:** the page is an empty state and does not call `listWorkers`.
+- **Models:** the page is an empty catalog state; no model data is fetched.
+- **Inference:** the form only validates the local prompt and explicitly reports that it was not sent. It does not call job creation or open a WebSocket.
+- **Job History:** an empty state; there is no backend list-jobs endpoint or frontend service to populate it.
+- **Backend responses:** worker records and metrics are fixed examples; `cluster/status` mixes local-process telemetry with fixed cluster fields; WebSocket output is fixed sample text.
+
+## Mismatches, blockers, and risks
+
+1. **Not yet end-to-end:** only registration/login are called from routed pages. The API client and data services exist, but no live view uses them.
+2. **API base-path convention:** the configured base must include `/api`; an origin-only override silently addresses the wrong paths. No Vite proxy compensates for this.
+3. **Vite port/origin variation:** because port and strict-port behavior are not configured, Vite may serve from a different port when 5173 is occupied. That origin will fail the default exact-match CORS allowlist unless backend configuration is updated.
+4. **No live inference lifecycle:** job creation only persists a queued record. No route dispatches it to the generation engine, updates its status/output, or handles duplicate caller-supplied `request_id` values as a controlled conflict.
+5. **No safe/real streaming contract:** the WebSocket is unauthenticated and ownership-blind and returns mock tokens. It must not be presented as job output or exposed as production inference before its contract and authorization are fixed.
+6. **Worker data is disconnected:** the worker process logs local resource use but does not connect to or register with the master. The API worker list bypasses the registry and returns static records.
+7. **Metrics contract is disconnected:** the route returns hardcoded keys (`ttft_seconds_avg`, `tokens_per_second_avg`, `total_processed_requests`, `per_node_ram_usage_mb`). `MetricsCollector.summary()` uses different names (`avg_ttft_seconds`, `avg_tokens_per_second`, `total_requests`) and is not used by the route.
+8. **Missing backend operations:** current-user lookup, a user's job list, model catalog/details, and metric history have no backend endpoints. Job History and Models cannot be populated from existing contracts alone.
+9. **Compose does not launch the API:** the published API port does not imply a running gateway because the Compose master command replaces the Dockerfile's API command.
+10. **Runtime configuration not verified:** the actual backend `.env`, running services, effective CORS list, database connectivity, and browser request flow were deliberately not inspected/exercised. A valid backend JWT secret is required for application startup.
+11. **Documentation drift:** `docs/frontend-architecture.md` describes an earlier frontend state with no API request functions or authentication. That no longer matches the current source; `docs/frontend-api-integration.md` and `docs/api-contract-verification.md` describe the newer service foundation more closely.
+12. **No frontend integration tests:** backend unit tests cover route/auth behavior, but there are no frontend test scripts or browser-level tests for URL construction, token propagation, CORS preflight, or UI-to-API workflows.
+
+## Existing validation options
+
+- Backend API contract/auth tests: `python -m pytest tests/unit/test_auth_api.py tests/unit/test_api_protection.py tests/unit/test_inference_jobs.py`. These use FastAPI `TestClient` and temporary databases for API fixtures; they verify server-side behavior, not browser CORS or frontend service calls.
+- Backend configuration tests: `python -m pytest tests/unit/test_config.py`. They cover the default Vite CORS origin and validation/override of configured origins, but do not exercise CORS middleware preflight.
+- Frontend production compile: from `frontend\`, run `npm run build`. `frontend/package.json` has no test or end-to-end script; a successful build does not demonstrate backend connectivity.
+- No HTTP/WebSocket live check or browser-based frontend/backend integration script was found. Use an actual browser-origin request (including preflight and bearer-authenticated calls) as a future integration check; this audit did not run one.
+
+## Prioritized implementation plan for remaining integration phases
+
+1. **Make local startup and origin configuration reproducible.** Document/standardize the frontend API base URL with `/api`, the exact Vite origin, backend settings required for startup, and supported override behavior. Ensure the API gateway is actually started in the chosen local/Compose workflow.
+2. **Add focused service-level and browser integration verification.** Test API URL joining, login form encoding, token forwarding, request/response shapes, and error handling. Add a browser-origin CORS/preflight check and a smoke workflow covering registration, login, and an authenticated API request without printing credentials or tokens.
+3. **Define and implement real backend cluster/metrics contracts.** Connect worker registration/heartbeats and the registry to API responses; replace constants with measured data; align metric names with the collector and specify empty/unavailable states.
+4. **Complete the job execution lifecycle before wiring inference UI.** Connect job creation to model execution and status/output persistence; define duplicate request ID, failure, cancellation, and retrieval/list semantics. Add a user-scoped job-list endpoint for Job History.
+5. **Secure and specify streaming before consuming it.** Require a browser-appropriate authenticated connection, validate job ownership/existence, define event/error/terminal schemas, and stream actual generation output linked to job lifecycle.
+6. **Add missing model and identity contracts.** Define authenticated current-user and model catalog/detail behavior. Keep model-load controls unavailable until its request/response and administrative authorization are implemented.
+7. **Integrate the pages incrementally.** Start with health/cluster status and worker/metrics views using explicit API states; then wire job history and inference only after their backend contracts are operational. Keep any remaining demo content clearly labelled rather than presenting it as live.
+
+## Audit limits
+
+This report is based on source and existing documentation/tests. No application code or configuration was changed, no migration or database operation was run, no active environment values were read, and no server/browser HTTP or WebSocket request was made. Runtime communication and CORS compatibility therefore remain unverified beyond the matching default configuration.
