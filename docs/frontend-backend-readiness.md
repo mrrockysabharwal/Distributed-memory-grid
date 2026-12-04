@@ -139,3 +139,44 @@ The live gateway was reachable, but a successful live registration would persist
 - There are still no frontend automated test files for AuthPage rendering, context state, redirects, token storage, or UI error messages. The successful build and mocked service-contract check do not prove browser behavior against the running server.
 - Stored JWT contents are structurally checked client-side but signatures are verified only by the backend, as intended.
 - A live browser-origin registration/login flow remains unverified to avoid creating persistent accounts. The default local CORS configuration and live health endpoint were verified separately; health success alone does not verify CORS or authentication.
+
+## Phase 3 — JWT persistence and protected routes
+
+### Findings and implementation changes
+
+Inspection and browser verification found no confirmed lifecycle or route defect, so no application code was changed. The existing implementation:
+
+- Stores valid login tokens through `tokenStorage` in `sessionStorage` and initializes `AuthContext` from that storage on app startup/reload.
+- Rejects malformed or expired JWT-shaped values, removing them from storage when `getAccessToken()` runs. The client checks token structure, numeric subject, and expiry; only the backend verifies the signature.
+- Redirects unauthenticated visits to `/login` while retaining the requested pathname, search, and hash. Successful mocked login returns to that destination.
+- Clears storage and authentication state on logout. `AppShell` replaces the current route with `/login`; subsequent protected-route navigation is redirected.
+- Handles `401` in `useApi` by clearing authentication; handles `403` with a safe permission message without logging the user out. `useApi` does not expose backend details in its UI error object.
+
+### Browser verification results
+
+All browser checks below used the local Vite application and synthetic test values. Login was fulfilled by an injected mocked `fetch`; no live API requests or database changes were made.
+
+| Scenario | Result |
+|---|---|
+| Valid token through login | **Passed.** Mocked bearer response was accepted and stored in `sessionStorage`; login request contract was observed by the mock. |
+| Same-tab refresh | **Passed.** The stored token remained available after reload and the protected Workers route remained rendered. |
+| Malformed token | **Passed.** After reload, storage was cleared and the user remained on the login route. |
+| Expired token | **Passed.** After reload, storage was cleared and the user remained on the login route. |
+| Token visibility | **Passed for the synthetic token.** The token was absent from rendered page text and observed browser console messages. Synthetic error details were also absent from the `useApi` error state/message. |
+| Unauthenticated protected-route access | **Passed.** Direct navigation to `/workers` redirected to `/login`. |
+| Original destination after login | **Passed.** The requested `/workers?filter=recent#overview` pathname, query, and hash were preserved through login. |
+| Authenticated protected page | **Passed.** The Workers page rendered after mocked login and after reload. |
+| Logout | **Passed.** The logout action cleared the storage entry and redirected to `/login`. Direct navigation to `/workers` afterward redirected back to `/login`. |
+| `401 Unauthorized` | **Passed at hook level with a synthetic `ApiError`.** `useApi` logged out and cleared the token; the user-safe expired-session message was returned without the synthetic token/password details. The associated route redirect was verified separately through the protected-route navigation checks, not with a live HTTP `401`. |
+| `403 Forbidden` | **Passed at hook level with a synthetic `ApiError`.** Authentication and the stored token remained; the safe permission-denied message was returned without synthetic sensitive details. |
+
+These are ephemeral browser checks, not committed test files. The error cases were injected as `ApiError` instances; they did not exercise a live API response or the `fetch` client's HTTP parsing.
+
+### Build, tests, and remaining issues
+
+- `npm run build` from `frontend\`: **passed** with Vite 8.4.0; 1,480 modules transformed.
+- Existing frontend test files/scripts: **none found**. No frontend test runner was added.
+- Backend tests and live backend auth were **not run** for Phase 3. No backend code, database records, or migrations were changed.
+- UI, theme, and responsive layout were not changed.
+- Remaining test limitation: 401/403 behavior is verified with synthetic hook errors, not live API responses. Current routed data pages do not call `useApi`, so those error paths are not exercised by normal page requests yet.
+- Remaining security limitation: browser-side JWT checks are not signature verification; backend verification remains authoritative. No `/auth/me` endpoint is available or used.
