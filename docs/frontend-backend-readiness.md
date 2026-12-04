@@ -103,6 +103,39 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 6. **Add missing model and identity contracts.** Define authenticated current-user and model catalog/detail behavior. Keep model-load controls unavailable until its request/response and administrative authorization are implemented.
 7. **Integrate the pages incrementally.** Start with health/cluster status and worker/metrics views using explicit API states; then wire job history and inference only after their backend contracts are operational. Keep any remaining demo content clearly labelled rather than presenting it as live.
 
-## Audit limits
+## Phase 1 audit limits
 
 This report is based on source and existing documentation/tests. No application code or configuration was changed, no migration or database operation was run, no active environment values were read, and no server/browser HTTP or WebSocket request was made. Runtime communication and CORS compatibility therefore remain unverified beyond the matching default configuration.
+
+## Phase 2 — Authentication integration
+
+### Findings and change
+
+The existing frontend authentication flow already matches the backend contract and required behavior:
+
+- Registration calls `POST /api/auth/register` with JSON `{ email, password }`. A successful registration returns to sign-in; it does not automatically log the user in. `409` duplicate-email and `422` validation responses have user-safe messages.
+- Login calls `POST /api/auth/login` with URL-encoded `username` (the email) and `password`. The frontend checks the bearer response and token shape/expiry, then stores the token through `tokenStorage` in `sessionStorage`.
+- `ProtectedRoute` redirects unauthenticated users to `/login` with their original location in router state. Successful login returns to that path; logout removes the stored token and `AppShell` navigates to `/login`.
+- No `/auth/me` endpoint or duplicate authentication system was added. Passwords and tokens are not shown in user-facing messages.
+
+One frontend adjustment was necessary: `AuthPage` now shows an explicit, non-sensitive temporary-service message for HTTP `5xx` responses instead of the generic fallback. Existing handling remains for login `401`, duplicate registration `409`, validation `422`, network failures, and timeouts. The refreshed layout, theme, responsive styling, and password visibility control are unchanged.
+
+### Verification results
+
+| Check | Result | Live or mocked |
+|---|---|---|
+| `GET http://localhost:8000/health` | HTTP `200`; read-only health probe. | Live local gateway; no registration/login was attempted. |
+| `python -m pytest tests/unit/test_auth_api.py -q` | **11 passed.** Covers registration success (`201`), duplicate registration (`409`), successful bearer login (`200`), invalid credentials (`401`), and token validation. The tests use isolated temporary SQLite databases and test credentials. | Real FastAPI application code through `TestClient`; isolated test database, not the live gateway/database. |
+| `npm run build` (from `frontend\`) | **Passed** with Vite 8.4.0; 1,480 modules transformed. | Local production build; does not make API requests. |
+| Vite SSR ad hoc service-contract check with mocked `fetch` | **Passed.** Asserted registration URL/method/JSON content type/body and login URL/method/form content type/`username`+`password`; used a synthetic token only in memory. | Mocked frontend network; not a live backend test. No test file or dependency was added. |
+| Existing frontend test suite | No frontend test files or test script are present. | Not applicable. |
+
+A first attempt to import the frontend modules directly with Node failed because Node does not resolve the Vite source's extensionless imports; the same mocked assertions passed when rerun using Vite's SSR module loader.
+
+The live gateway was reachable, but a successful live registration would persist a user in its configured database. That conflicts with the instruction not to change database records, so live registration/login (including duplicate-account testing) was deliberately not run. No migrations or database writes were made by this phase. The successful registration/login results above are from the existing isolated-database backend tests, and the frontend request-shape results are from mocked fetch.
+
+### Remaining authentication notes
+
+- There are still no frontend automated test files for AuthPage rendering, context state, redirects, token storage, or UI error messages. The successful build and mocked service-contract check do not prove browser behavior against the running server.
+- Stored JWT contents are structurally checked client-side but signatures are verified only by the backend, as intended.
+- A live browser-origin registration/login flow remains unverified to avoid creating persistent accounts. The default local CORS configuration and live health endpoint were verified separately; health success alone does not verify CORS or authentication.

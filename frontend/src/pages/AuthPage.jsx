@@ -18,6 +18,9 @@ function getErrorMessage(error, mode) {
     if (error.status === 422) {
       return "Check the email and password requirements and try again.";
     }
+    if (error.status >= 500) {
+      return "The authentication service is temporarily unavailable. Please try again later.";
+    }
   }
   return mode === "login"
     ? "Unable to sign in. Try again."
