@@ -59,6 +59,23 @@ class ContinuousBatcher:
             available_slots -= 1
         return admitted
 
+    def cancel_request(self, request_id: str) -> bool:
+        """Cancel queued or active work and release its KV cache immediately.
+
+        Cancellation is applied between batching iterations. A request already
+        inside a model forward pass is removed from the next iteration and is
+        not sampled again.
+        """
+        req = self.scheduler.cancel_request_sync(request_id)
+        if req is None:
+            return False
+        self.active_batch = [
+            active for active in self.active_batch
+            if active.request_id != request_id
+        ]
+        self.kv_cache_mgr.clear_request(request_id)
+        return True
+
     def _prepare_step(self) -> Tuple[List[GenerationRequest], List[GenerationRequest], int, int]:
         """Retire old completions, admit queued work, and snapshot batch phases."""
         finished = self.prune_finished_requests()

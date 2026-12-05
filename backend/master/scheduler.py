@@ -49,6 +49,7 @@ class RequestScheduler:
         self._lock = threading.Lock()
         self.active_requests: Dict[str, GenerationRequest] = {}
         self.completed_requests: Dict[str, GenerationRequest] = {}
+        self.cancelled_requests: Dict[str, GenerationRequest] = {}
 
     async def submit_request(self, request: GenerationRequest) -> bool:
         """Submit a new request into the priority queue."""
@@ -98,11 +99,32 @@ class RequestScheduler:
 
     def complete_request(self, request_id: str):
         """Mark a request complete and move to finished history."""
-        if request_id in self.active_requests:
-            req = self.active_requests.pop(request_id)
-            req.status = "completed"
-            req.finished = True
-            self.completed_requests[request_id] = req
+        with self._lock:
+            req = self.active_requests.pop(request_id, None)
+            if req is not None:
+                req.status = "completed"
+                req.finished = True
+                self.completed_requests[request_id] = req
+
+    def cancel_request_sync(self, request_id: str) -> Optional[GenerationRequest]:
+        """Remove a queued or active request and return it, if found."""
+        with self._lock:
+            req = self.active_requests.pop(request_id, None)
+            if req is None:
+                for index, queued in enumerate(self._priority_heap):
+                    if queued.request_id == request_id:
+                        req = self._priority_heap.pop(index)
+                        heapq.heapify(self._priority_heap)
+                        break
+            if req is not None:
+                req.status = "cancelled"
+                req.finished = True
+                self.cancelled_requests[request_id] = req
+            return req
+
+    async def cancel_request(self, request_id: str) -> Optional[GenerationRequest]:
+        """Async wrapper for cancelling a queued or active request."""
+        return self.cancel_request_sync(request_id)
 
     def queue_size(self) -> int:
         return len(self._priority_heap)
