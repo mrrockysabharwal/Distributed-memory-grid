@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { LogOut, Menu, Moon, Network, Sun, X } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { checkBackendHealth } from "../../services/health";
 import NetworkBackground from "../common/NetworkBackground";
 
 const navigation = [
@@ -66,11 +67,17 @@ function NavigationLinks({ mobile = false, onNavigate }) {
   );
 }
 
-function ClusterStatus() {
+function ClusterStatus({ status }) {
+  const label = {
+    checking: "Checking...",
+    connected: "Connected",
+    "not-connected": "Not connected",
+  }[status];
+
   return (
     <div className="flex items-center gap-2 rounded-xl border border-dmg-line/20 bg-dmg-surface-alt/70 px-3 py-2">
       <span className="h-2 w-2 rounded-full bg-dmg-indicator" aria-hidden="true" />
-      <span className="text-xs font-semibold text-dmg-muted">Not connected</span>
+      <span className="text-xs font-semibold text-dmg-muted">{label}</span>
     </div>
   );
 }
@@ -99,10 +106,35 @@ export default function AppShell() {
   const navigate = useNavigate();
   const { isAuthenticated, logout } = useAuth();
   const isDashboard = pathname === "/";
+  const [connectionStatus, setConnectionStatus] = useState(
+    isAuthenticated ? "checking" : "not-connected",
+  );
+  const healthCheckRef = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState(() =>
     localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark",
   );
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      healthCheckRef.current = null;
+      setConnectionStatus("not-connected");
+      return undefined;
+    }
+
+    let active = true;
+    setConnectionStatus("checking");
+    healthCheckRef.current ??= checkBackendHealth();
+    healthCheckRef.current.then((isConnected) => {
+      if (active) {
+        setConnectionStatus(isConnected ? "connected" : "not-connected");
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -134,7 +166,7 @@ export default function AppShell() {
             </div>
             <div className="flex shrink-0 items-center gap-2.5">
               <div className="hidden md:block">
-                <ClusterStatus />
+                <ClusterStatus status={connectionStatus} />
               </div>
               <ThemeToggle theme={theme} onToggle={toggleTheme} />
               {isAuthenticated && (
@@ -165,7 +197,7 @@ export default function AppShell() {
               <div className="mx-auto max-w-[1440px]">
                 <NavigationLinks mobile onNavigate={() => setMobileMenuOpen(false)} />
                 <div className="mt-3 md:hidden">
-                  <ClusterStatus />
+                  <ClusterStatus status={connectionStatus} />
                 </div>
               </div>
             </div>

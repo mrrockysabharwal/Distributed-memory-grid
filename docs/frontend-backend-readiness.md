@@ -2,7 +2,7 @@
 
 ## Summary
 
-The frontend uses the API client for registration/login and now has authenticated inference-job creation and owner-scoped job-detail lookup. Worker, metrics, and model views remain disconnected or placeholders. The inference API stores queued job records only; actual execution and real streaming are not implemented.
+The frontend uses the API client for registration/login and has authenticated inference-job creation and owner-scoped job-detail lookup. The authenticated application shell checks the public backend liveness endpoint and updates its connection indicator. Worker, metrics, and model views remain disconnected or placeholders. The inference API stores queued job records only; actual execution and real streaming are not implemented.
 
 The default local URLs and CORS settings are compatible when the frontend is served from Vite's default `http://localhost:5173` origin and the API is available at `http://localhost:8000`. The Phase 4 browser checks used mocked API responses; no real inference jobs were created in the persistent development database. Actual inference execution, connected workers, live metrics, and authenticated streaming are not implemented end to end.
 
@@ -13,6 +13,7 @@ The default local URLs and CORS settings are compatible when the frontend is ser
 - React 18 single-page application, built and served by Vite 8; React Router defines `/login`, `/`, `/workers`, `/models`, `/inference`, and `/jobs`.
 - `main.jsx` mounts `BrowserRouter` and `AuthProvider`. All pages except `/login` are inside the client-side `ProtectedRoute`.
 - `services/api.js` is a `fetch`-based client with URL-encoded and JSON request support, timeout/abort handling, and `ApiError` failures. The `auth`, `jobs`, `metrics`, `models`, `workers`, and `tokenStorage` modules provide the service boundary.
+- `services/health.js` derives the root `/health` URL from `API_BASE_URL` by removing its trailing `/api` path. `AppShell` checks it once when authenticated and uses a short timeout; the endpoint does not require a JWT.
 - `AuthContext` uses the auth service; access tokens are stored in browser `sessionStorage`. Protected service calls receive a token explicitly; the API client does not read storage or attach the token automatically.
 - `useApi` provides request, loading/error state, cancellation, and logout on an authenticated `401`. The Inference and Job History pages use it for authenticated job create/detail requests.
 
@@ -57,7 +58,7 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 | `metrics.js` | `GET /api/metrics` | Wrapper matches the route and forwards a supplied token. The route returns fixed demonstration values. No routed page calls it. |
 | `models.js` | Backend only: `POST /api/models/load` | No frontend operation. The backend route always responds `501`; there is no model catalog/detail route. |
 | No frontend service | `GET /api/cluster/status` | Authenticated route exists, but its worker/request counts and cluster state are hardcoded. No frontend service or page calls it. |
-| No frontend service | `GET /health` | Public root liveness endpoint exists; no frontend health service or request is wired. |
+| `health.js` used by authenticated `AppShell` | `GET /health` | Public root liveness request derives the URL from `VITE_API_BASE_URL`, has a five-second timeout, validates an `{status: "ok"}` response, and displays `Checking...`, `Connected`, or `Not connected`. No JWT is attached; no polling is performed. |
 | No frontend WebSocket client | `WS /api/ws/inference/{job_id}` | Route exists, but is unauthenticated, does not verify job existence/ownership, and emits a fixed demonstration token sequence. Job creation's `websocket_url` is not consumed. |
 
 `tokenStorage.js` checks JWT structure and expiry in the browser, but does not verify signatures; the backend performs authoritative JWT validation. `AuthContext.currentUser` remains `null`, and there is no current-user endpoint, token refresh, or revocation mechanism. The frontend route guard is not a substitute for backend authorization.
@@ -65,6 +66,7 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 ## Static and placeholder content
 
 - **Dashboard:** `pages/Dashboard.jsx` uses local sample cluster counts, job counts, performance figures, resource summaries, and worker readings. Its charts, topology, and benchmark comparison also use local samples. The page labels them as illustrative/demo values; none are fetched from the API.
+- **Connection indicator:** `AppShell` checks public `GET /health` when authentication becomes active. It reports gateway liveness only; it does not establish worker connectivity or inference readiness.
 - **Workers:** the page is an empty state and does not call `listWorkers`.
 - **Models:** the page is an empty catalog state; no model data is fetched.
 - **Inference:** submits a prompt to create a queued job record; it does not poll, execute inference, or open a WebSocket. The displayed job ID/status come from the API response.
@@ -101,7 +103,7 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 4. **Complete the job execution lifecycle before wiring inference UI.** Connect job creation to model execution and status/output persistence; define duplicate request ID, failure, cancellation, and retrieval/list semantics. Add a user-scoped job-list endpoint for Job History.
 5. **Secure and specify streaming before consuming it.** Require a browser-appropriate authenticated connection, validate job ownership/existence, define event/error/terminal schemas, and stream actual generation output linked to job lifecycle.
 6. **Add missing model and identity contracts.** Define authenticated current-user and model catalog/detail behavior. Keep model-load controls unavailable until its request/response and administrative authorization are implemented.
-7. **Continue page integration incrementally.** The current job create/detail flow is record-only. Connect health/cluster status and worker/metrics views only against real contracts, and keep remaining demo content clearly labelled.
+7. **Continue page integration incrementally.** The current job create/detail flow is record-only. The header health indicator reports gateway liveness only; connect dashboard cluster status and worker/metrics views only against real contracts, and keep remaining demo content clearly labelled.
 
 ## Phase 1 audit limits
 
