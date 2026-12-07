@@ -4,7 +4,7 @@
 
 This is a source-based audit of the backend and its frontend API contract. The code provides a FastAPI gateway, user registration and JWT login, protected worker/cluster/metrics reads, and SQLite/SQLAlchemy persistence for users and inference-job records. It does **not** provide operational distributed inference: the inference endpoint only persists a queued job, model loading is disabled, worker and metrics values are demo data, and the WebSocket sends a fixed sequence without authentication or job linkage.
 
-The application router is mounted under `/api`; `GET /health` is at the root. The React API client defaults to `http://localhost:8000/api`, so its service URL construction matches the backend prefix. Auth service calls exist, but the other page-level integrations are not wired into the UI.
+The application router is mounted under `/api`; `GET /health` is at the root. The React API client defaults to `http://localhost:8000/api`, so its service URL construction matches the backend prefix. The frontend now wires authentication, inference-job creation/detail retrieval, and an authenticated-shell gateway health indicator. Worker, metrics, model, and dashboard metric data remain disconnected or demo-only.
 
 The backend is not proven deployment-ready by this audit. Startup requires a valid `JWT_SECRET_KEY` at settings import time; the template value is deliberately invalid. Database tables are managed through Alembic rather than automatic application startup. Docker Compose overrides the image's API command with the master controller command and therefore does not start the gateway. No migrations, application startup, endpoint requests, tests, or builds were run as part of this audit.
 
@@ -18,7 +18,7 @@ The ten application-defined operations classify as **4 implemented for their sta
 Browser (React/Vite)
   └─ frontend services → fetch API client
        └─ default base http://localhost:8000/api
-          (auth calls are used; data-page calls are not wired into routed pages)
+          (auth and job create/detail calls are wired; worker/metrics are not)
 
 FastAPI (backend.api.main)
   ├─ /health
@@ -140,7 +140,7 @@ The frontend API client builds URLs from `VITE_API_BASE_URL` and service functio
 
 Protected service functions require the caller to pass a token explicitly; the API client does not read token storage or attach the token automatically. Worker, job, and metrics client wrappers correspond to backend endpoints. The model service deliberately exports no operation because the only backend model route returns 501.
 
-The frontend has real registration/login requests through `AuthContext` and `AuthPage`, but `rg` inspection found no routed page calls to worker/job/metrics/model services or `useApi`. The dashboard uses static sample data, the workers/models/jobs pages show unavailable states, and the inference form does not submit its prompt. No frontend WebSocket client is present. Thus URL compatibility at service level does not mean end-to-end page integration.
+The frontend has real registration/login requests through `AuthContext` and `AuthPage`, authenticated job create/detail requests, and a public `/health` request from the authenticated shell. The dashboard metrics remain static; worker and metrics services are not used by routed pages, Models remains unavailable, and Job History retrieves only a manually supplied job ID. No frontend WebSocket client is present. The Day 11 live verification of login and one queued job is recorded in `docs/frontend-backend-readiness.md`; it does not imply end-to-end inference.
 
 ## Known limitations and integration blockers
 
@@ -149,7 +149,7 @@ The frontend has real registration/login requests through `AuthContext` and `Aut
 3. **No model catalog or enabled model management:** model load returns 501; model loader is not called by the API and has limited architecture extraction support.
 4. **Mock cluster observability:** workers and metrics are hardcoded; cluster status mixes host telemetry with hardcoded cluster fields; metrics collector is in-memory and unused by the route.
 5. **Unauthenticated demo WebSocket:** no token check, ownership check, or real generation output.
-6. **Frontend data operations are not integrated:** service wrappers exist but the relevant pages do not invoke them; UI figures/states are static or explicitly unavailable.
+6. **Frontend data operations are partial:** authenticated job create/detail and gateway health are wired, but worker/metrics/model data and dashboard metrics are static or unavailable.
 7. **No health/readiness split:** health is a constant response and says nothing about database or model readiness.
 8. **Startup depends on local configuration:** placeholder/missing JWT secret blocks app import; migrations also import settings; deployment must provision configuration and apply migrations separately.
 9. **Compose does not serve the API:** the master service command replaces the Dockerfile's FastAPI command while port 8000 is published.

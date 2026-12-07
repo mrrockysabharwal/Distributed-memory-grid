@@ -2,7 +2,7 @@
 
 ## Purpose and status terminology
 
-This document records the integration state visible in the repository source. It is a code-based readiness review, not evidence of a live cluster or a live-service acceptance test. “Implemented” refers only to the behavior currently provided by the relevant code; it does not imply completion of the broader distributed-inference feature.
+This is the Day 9 source-based readiness snapshot, not the current integration record. Day 11 later added a gateway health indicator and verified frontend authentication plus one queued job create/retrieval flow; see [`frontend-backend-readiness.md`](./frontend-backend-readiness.md) for current results and remaining gaps. This is not evidence of a live cluster or completed distributed inference. “Implemented” refers only to the behavior currently provided by the relevant code; it does not imply completion of the broader distributed-inference feature.
 
 - **Implemented:** the described operation has working code for its stated scope.
 - **Partial:** a working foundation exists, but it does not complete the intended end-to-end operation.

@@ -27,13 +27,12 @@ frontend/
     ├── main.jsx
     ├── index.css
     ├── components/
+    │   ├── auth/ProtectedRoute.jsx
     │   ├── common/
-    │   │   ├── NetworkBackground.jsx
-    │   │   └── PageHeader.jsx
     │   ├── dashboard/
-    │   │   └── MetricCard.jsx
-    │   └── layout/
-    │       └── AppShell.jsx
+    │   └── layout/AppShell.jsx
+    ├── context/AuthContext.jsx
+    ├── hooks/useApi.js
     ├── pages/
     │   ├── Dashboard.jsx
     │   ├── Workers.jsx
@@ -41,10 +40,17 @@ frontend/
     │   ├── Inference.jsx
     │   └── JobHistory.jsx
     └── services/
-        └── api.js
+        ├── api.js
+        ├── auth.js
+        ├── health.js
+        ├── jobs.js
+        ├── metrics.js
+        ├── models.js
+        ├── tokenStorage.js
+        └── workers.js
 ```
 
-There are no separate `assets`, `hooks`, or `context` directories in the current frontend.
+The source tree has no separate `assets` directory; shared state and API request behavior are organized under `context`, `hooks`, and `services`.
 
 ## Application routing
 
@@ -52,18 +58,18 @@ There are no separate `assets`, `hooks`, or `context` directories in the current
 
 | Path | Page | Current content |
 | --- | --- | --- |
-| `/` | Dashboard | DMG introduction and static “Not connected” / “No data” status summaries |
+| `/` | Dashboard | Illustrative cluster/inference summaries; the separate header indicator checks gateway liveness |
 | `/workers` | Workers | Empty state; no live worker list |
 | `/models` | Models | Empty state; no connected model catalog |
-| `/inference` | Inference | Local prompt workspace; it does not submit requests |
-| `/jobs` | Job History | Empty state; no frontend job records |
+| `/inference` | Inference | Authenticated prompt submission creates a queued job record; it does not execute a model |
+| `/jobs` | Job History | Authenticated retrieval by a manually entered job ID; no list endpoint |
 
 ## Shared components
 
-- **`AppShell`** — Provides the responsive top navigation, brand, mobile menu, theme toggle, cluster status indicator, routed content outlet, and footer. The cluster indicator is always the neutral “Not connected” state; it is not backed by a health check.
+- **`AppShell`** — Provides the responsive top navigation, brand, mobile menu, theme toggle, cluster status indicator, routed content outlet, and footer. When authenticated, the indicator checks public `GET /health` and displays checking/connected/disconnected state. This is gateway liveness, not worker or inference readiness.
 - **`PageHeader`** — Renders a page eyebrow, title, description, and optional action for the standard content pages. The Dashboard uses its own hero layout.
 - **`NetworkBackground`** — Renders the shared decorative SVG node-and-link grid behind all routes. CSS animates the graph drift and node opacity; `prefers-reduced-motion: reduce` disables those animations.
-- **`MetricCard`** — A reusable presentational row for a label, value, and detail. It is not currently used by the routed pages and does not fetch or calculate metrics.
+- **`MetricCard`** — A reusable presentational row for a label, value, and detail, used by the dashboard. It does not fetch or calculate metrics.
 
 ## Theme
 
@@ -71,15 +77,15 @@ The theme is defined by CSS custom properties in `src/index.css`. The light pale
 
 ## API service
 
-`src/services/api.js` exports one constant, `API_BASE_URL`. It reads `import.meta.env.VITE_API_BASE_URL`, falls back to `http://localhost:8000/api`, and removes trailing slashes from the selected value.
+`src/services/api.js` exports `API_BASE_URL`, `api`, and `createApiClient`. It reads `import.meta.env.VITE_API_BASE_URL`, falls back to `http://localhost:8000/api`, and removes trailing slashes from the selected value. Authentication, job, and health service modules call the corresponding backend routes; worker and metrics wrappers exist but are not used by routed pages.
 
-There are currently **no API request functions** in this service, and the routed pages do not import or call it. No frontend authentication, endpoint client, or backend integration is implemented. The repository's root `.env.example` contains backend settings and does not define `VITE_API_BASE_URL`; an optional frontend override can be provided through Vite's environment configuration.
+The health service derives root `/health` from the API base by removing the trailing `/api`; it sends no JWT and uses a short timeout. Protected job operations receive the caller's token explicitly. The repository's root `.env.example` contains backend settings and does not define `VITE_API_BASE_URL`; an optional frontend override can be provided through Vite's environment configuration.
 
 ## Current implementation status
 
-Functional frontend behavior includes client-side routing, responsive navigation, theme switching and persistence, the shared decorative network background, and local prompt input validation. The non-empty inference form displays a notice that the prompt has not been sent; it does not contact the backend.
+Functional frontend behavior includes client-side routing, responsive navigation, theme switching and persistence, the shared decorative network background, authentication, gateway health status, and authenticated inference-job creation and retrieval. A non-empty inference submission creates a queued record only.
 
-Worker, model, cluster, metric, generated-output, and job-history content is absent or explicitly presented as unavailable. There is no live cluster connectivity, backend authentication flow, real-time streaming, or API-driven dashboard data in the current frontend. Backend routes exist separately, but their presence does not mean they are connected to these pages.
+Worker, model, cluster, metric, and generated-output data is absent or explicitly presented as unavailable/demo. The dashboard metrics remain illustrative, and the health indicator does not establish worker connectivity or inference readiness. No real-time streaming or API-driven dashboard metrics are implemented. The Day 11 live test and its limits are recorded in `docs/frontend-backend-readiness.md`.
 
 ## Development
 

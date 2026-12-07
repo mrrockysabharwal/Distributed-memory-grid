@@ -4,7 +4,7 @@
 
 The frontend uses the API client for registration/login and has authenticated inference-job creation and owner-scoped job-detail lookup. The authenticated application shell checks the public backend liveness endpoint and updates its connection indicator. Worker, metrics, and model views remain disconnected or placeholders. The inference API stores queued job records only; actual execution and real streaming are not implemented.
 
-The default local URLs and CORS settings are compatible when the frontend is served from Vite's default `http://localhost:5173` origin and the API is available at `http://localhost:8000`. The Phase 4 browser checks used mocked API responses; no real inference jobs were created in the persistent development database. Actual inference execution, connected workers, live metrics, and authenticated streaming are not implemented end to end.
+The default local URLs and CORS settings are compatible when the frontend is served from Vite's default `http://localhost:5173` origin and the API is available at `http://localhost:8000`. The earlier Phase 4 browser checks used mocked API responses. The later Day 11 live verification created and retrieved exactly one queued job; its results are recorded below. Actual inference execution, connected workers, live metrics, and authenticated streaming are not implemented end to end.
 
 ## Architecture
 
@@ -75,7 +75,7 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 
 ## Mismatches, blockers, and risks
 
-1. **Not fully end-to-end:** registration/login and job creation/detail lookup are wired into routed pages. Worker, metrics, model, and dashboard data remain unconnected, and no live backend browser flow was run for Phase 4.
+1. **Not fully end-to-end:** Day 11 verified login and one authenticated job create/retrieve flow, but worker, metrics, model, and dashboard data remain unconnected, and the job is not executed.
 2. **API base-path convention:** the configured base must include `/api`; an origin-only override silently addresses the wrong paths. No Vite proxy compensates for this.
 3. **Vite port/origin variation:** because port and strict-port behavior are not configured, Vite may serve from a different port when 5173 is occupied. That origin will fail the default exact-match CORS allowlist unless backend configuration is updated.
 4. **No live inference lifecycle:** job creation only persists a queued record. No route dispatches it to the generation engine, updates its status/output, or handles duplicate caller-supplied `request_id` values as a controlled conflict.
@@ -84,8 +84,8 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 7. **Metrics contract is disconnected:** the route returns hardcoded keys (`ttft_seconds_avg`, `tokens_per_second_avg`, `total_processed_requests`, `per_node_ram_usage_mb`). `MetricsCollector.summary()` uses different names (`avg_ttft_seconds`, `avg_tokens_per_second`, `total_requests`) and is not used by the route.
 8. **Missing backend operations:** current-user lookup, a user's job list, model catalog/details, and metric history have no backend endpoints. Job History and Models cannot be populated from existing contracts alone.
 9. **Compose does not launch the API:** the published API port does not imply a running gateway because the Compose master command replaces the Dockerfile's API command.
-10. **Runtime configuration not verified:** the actual backend `.env`, running services, effective CORS list, database connectivity, and browser request flow were deliberately not inspected/exercised. A valid backend JWT secret is required for application startup.
-11. **Documentation drift:** `docs/frontend-architecture.md` describes an earlier frontend state with no API request functions or authentication. That no longer matches the current source; `docs/frontend-api-integration.md` and `docs/api-contract-verification.md` describe the newer service foundation more closely.
+10. **Runtime configuration is environment-specific:** the Day 11 local run verified the running gateway, authenticated browser requests, and configured SQLite persistence for this environment. It does not certify other deployment settings or origins. A valid backend JWT secret is required for application startup.
+11. **Historical audit snapshots:** `docs/api-integration-audit.md` and `docs/integration-readiness.md` preserve Day 8/Day 9 findings and now link to this report for current Day 11 status. The frontend architecture and API integration guides have been updated for the current source.
 12. **No frontend integration tests:** backend unit tests cover route/auth behavior, but there are no frontend test scripts or browser-level tests for URL construction, token propagation, CORS preflight, or UI-to-API workflows.
 
 ## Existing validation options
@@ -107,7 +107,7 @@ The route paths below assume the default `/api` base URL. Service wrappers use r
 
 ## Phase 1 audit limits
 
-This report is based on source and existing documentation/tests. No application code or configuration was changed, no migration or database operation was run, no active environment values were read, and no server/browser HTTP or WebSocket request was made. Runtime communication and CORS compatibility therefore remain unverified beyond the matching default configuration.
+This section records the original Phase 1 audit scope: no application code or configuration was changed, no migration or database operation was run, and no server/browser request was made at that time. The later Day 11 runtime verification is recorded below.
 
 ## Phase 2 — Authentication integration
 
@@ -134,7 +134,7 @@ One frontend adjustment was necessary: `AuthPage` now shows an explicit, non-sen
 
 A first attempt to import the frontend modules directly with Node failed because Node does not resolve the Vite source's extensionless imports; the same mocked assertions passed when rerun using Vite's SSR module loader.
 
-The live gateway was reachable, but a successful live registration would persist a user in its configured database. That conflicts with the instruction not to change database records, so live registration/login (including duplicate-account testing) was deliberately not run. No migrations or database writes were made by this phase. The successful registration/login results above are from the existing isolated-database backend tests, and the frontend request-shape results are from mocked fetch.
+At the end of Phase 2, the live gateway was reachable, but live registration/login was deliberately not run because registration would persist a user. The later Day 11 test used an existing account and is documented below; no account was created.
 
 ### Remaining authentication notes
 
@@ -206,7 +206,7 @@ These are ephemeral browser checks, not committed test files. The error cases we
 | Retrieve job details | **Passed.** Mock observed `GET /api/inference/jobs/mock-job-101` with bearer authorization. Loading state appeared; the returned job fields and no-output notice were displayed. | Browser with mocked `fetch`. |
 | Missing job | **Passed.** Mock `404` was shown as the safe not-found error state, with authenticated GET path. | Browser with mocked `fetch`. |
 
-No live inference request was sent. The browser checks did not exercise the real API/CORS path or create a persistent job.
+At the time of these earlier mocked Phase 4 checks, no live inference request was sent and no persistent job was created. The later Day 11 live job verification is documented below.
 
 ### Remaining limitations
 
@@ -214,3 +214,30 @@ No live inference request was sent. The browser checks did not exercise the real
 - A job is persisted with the current queued status, but the backend does not execute it, update a real lifecycle, or generate output. The advertised WebSocket is intentionally not used because it emits mock tokens.
 - No model catalog is available and model loading returns `501`; the page uses the backend defaults rather than offering model selection.
 - Browser verification is ad hoc/mocked; no frontend test suite is configured. Backend contract tests run against an isolated test database, not the live development database.
+
+## Day 11 — Phase 4: Final live integration verification
+
+This verification used the running FastAPI backend and React frontend on 2026-12-07. It used an existing account; no account was created. No application source, schema, or migration was changed.
+
+| Check | Result |
+|---|---|
+| Backend health | `GET /health` returned a healthy response. The authenticated shell displayed `Connected`. |
+| Frontend login | Successful. The existing account reached protected pages. The frontend stores the JWT in `sessionStorage`; no credential or token value was recorded. |
+| Authenticated API request | Inference creation succeeded through the frontend. The backend route requires a Bearer JWT, and the frontend job service forwards the stored token. |
+| Job creation | Exactly one `POST /api/inference/generate` job was created. Job ID: `d5965a8b-186b-4847-b4f9-74fbf0a2d61c`; status: `queued`; model: `distilgpt2`. Backend defaults were used. |
+| Job retrieval | Job History retrieved the same ID while authenticated. The response/UI showed `queued` and `distilgpt2`; the stored prompt matched the submitted test marker. Retrieval is owner-scoped. |
+| SQLite persistence | A read-only query against the configured SQLite database found exactly one row for this job. Status, model, prompt, and non-null owner assignment matched. No unrelated user rows were read. |
+| Cross-user isolation | **Not tested in this live run.** No second account credentials were available for the test; no account was created. |
+
+The health indicator calls the public root `GET /health`, deriving the backend root from the configured API base URL by removing its trailing `/api`. It does not require a JWT and times out after five seconds. It reports gateway liveness only; it does not verify database readiness, worker connectivity, live telemetry, model availability, or inference execution.
+
+### Remaining integration gaps
+
+- No real LLM execution or job lifecycle advancement; jobs remain queued records.
+- No genuine token streaming. The existing WebSocket route is a fixed demonstration stream and was not tested.
+- No user job-list endpoint; Job History requires a manually supplied job ID.
+- No cancellation endpoint.
+- No live worker telemetry; worker and metrics views remain disconnected/demo data.
+- No live cross-user ownership-isolation test in this phase. The backend retrieval path is owner-scoped, but this phase only retrieved the job as its owner.
+
+No additional jobs, users, or database changes were made outside the single job created by the live API request. No WebSocket was opened and no inference completion/output is claimed.

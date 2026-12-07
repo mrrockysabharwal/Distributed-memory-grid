@@ -2,7 +2,7 @@
 
 ## Scope and method
 
-This is a repository-code audit, not a live-service test. It documents the current FastAPI implementation and the existing React frontend without changing application code.
+This is the Day 8 repository-code audit, not a live-service test. It documents the implementation as inspected at that time. Day 11 later wired and verified frontend authentication, job create/retrieval, and the gateway health indicator; current status is in [`frontend-backend-readiness.md`](./frontend-backend-readiness.md). The backend limitations described below remain where unchanged.
 
 The application entry point is [`backend/api/main.py`](../backend/api/main.py); there is no `backend/main.py`. Its router is mounted at `/api`, with authentication routes nested at `/api/auth`. The inventory below counts **10 application-defined operations: 9 HTTP routes and 1 WebSocket route**. FastAPI's default documentation endpoints (`GET /openapi.json`, `/docs`, `/docs/oauth2-redirect`, and `/redoc`) are framework-generated and are listed separately.
 

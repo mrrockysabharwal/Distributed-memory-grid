@@ -31,7 +31,7 @@ The frontend API client returns the parsed success response without schema valid
 
 | Backend operation | Current contract/status | Frontend coverage |
 |---|---|---|
-| `GET /health` | Public `200` fixed liveness response `{ status, service }`; it is not a readiness/dependency check. | No health service or current health request. |
+| `GET /health` | Public `200` fixed liveness response `{ status, service }`; it is not a readiness/dependency check. | `frontend/src/services/health.js` derives root `/health` by removing the trailing `/api` from `API_BASE_URL`; authenticated `AppShell` checks it once, without a JWT, and times out after five seconds. |
 | `GET /api/cluster/status` | Bearer JWT; `200` response has `cluster_state`, `active_workers`, `total_active_requests`, and `master_telemetry`. Host telemetry is real local-process data where available; cluster/count fields are hardcoded. | No service function. No current frontend screen requests this route. |
 | `WS /api/ws/inference/{job_id}` | Accepts without token or job lookup; sends `status` event (`job_id`, `status: "processing"`), six fixed `token` events (`job_id`, `token`), then `done` (`job_id`). | No WebSocket service/client. `websocket_url` from job creation is not consumed. |
 
@@ -64,7 +64,9 @@ The backend's path is `WS /api/ws/inference/{job_id}` and the job-create respons
 
 There is no frontend WebSocket client, no authentication mechanism for this route, and no tie to generated model output. A frontend must not present these events as real inference results. Before connecting a client, the server contract needs authentication/ownership, actual job linkage, and defined failure/terminal behavior.
 
-## Live Swagger API contract test results
+## Earlier live Swagger API contract test results
+
+The following results are retained from an earlier live Swagger session and are not the Day 11 frontend integration run. The current Day 11 run is summarized separately below.
 
 The following results are recorded as live Swagger checks from the current development session. They were supplied for this documentation update; they were not independently rerun while editing this audit. No passwords, JWTs, or other credentials are stored here.
 
@@ -78,14 +80,14 @@ The following results are recorded as live Swagger checks from the current devel
 | Owner retrieves created job | `GET /api/inference/jobs/5856dfb6-511f-41ba-bebf-52804671fc45` returned HTTP `200`; the stored request fields were returned correctly to its owner. | The live API allowed the owner to retrieve the created record. |
 | Cross-user ownership isolation | A second registered and authenticated account requested the first account's job and received HTTP `404` with `{"detail":"Inference job not found"}`. | The live API concealed the tested non-owned job using the same not-found response. |
 
-These live checks confirm registration/login, Swagger bearer authorization, queued-record creation/retrieval, and the tested ownership boundary for this development session. They do not prove model execution, job completion, streaming output, or cluster integration.
+These earlier checks confirm the listed Swagger operations for that session. They do not prove model execution, job completion, streaming output, or cluster integration. The earlier cross-user result is distinct from Day 11, where cross-user isolation was not tested.
 
 ## Previously inspected but not runtime-tested behavior
 
 The following contracts remain based on source and existing audit/test inspection, not on live Swagger results recorded above:
 
 - Frontend registration request/response parsing, URL construction and configurable base-URL behavior.
-- Frontend service-wrapper behavior for job create/read, worker list, and metrics; the supplied live results do not establish that these frontend functions were used.
+- Frontend worker/metrics service-wrapper behavior; the earlier Swagger results do not establish that those frontend functions were used. Day 11 separately exercised frontend login and job create/read.
 - Worker-list payload fields and its hardcoded sample values.
 - Cluster-status payload and its combination of local host telemetry with hardcoded cluster fields.
 - Metrics payload and its fixed demo values.
@@ -130,4 +132,8 @@ These are recommendations only; no application code was changed in this audit.
 
 The comparison used `docs/backend-health-audit.md`, `docs/api-integration-audit.md`, `docs/integration-readiness.md`, the listed frontend service modules, `backend/api/main.py`, `backend/api/routes.py`, `backend/api/auth.py`, the user schema, and user/auth/job services. The route and service declarations were inspected directly; the previously documented API and integration findings were checked for agreement with those sources. The live results above are attributed to the current development session and were not independently repeated during this documentation update.
 
-No live HTTP or WebSocket request, frontend build, test suite, or database operation was run by the auditor during this update. The configured runtime server, CORS behavior in a browser, deployment-specific `VITE_API_BASE_URL`, and actual job state/stream behavior beyond the supplied live Swagger results remain unverified.
+The earlier audit did not run live HTTP/WebSocket requests, builds, tests, or database operations. A later Day 11 live frontend/backend check is recorded in `docs/frontend-backend-readiness.md`; it created and retrieved one queued job and verified its SQLite row read-only. That run did not test cross-user isolation, model execution, streaming, or cluster integration.
+
+## Day 11 frontend integration result
+
+The authenticated frontend created one job (`d5965a8b-186b-4847-b4f9-74fbf0a2d61c`) with status `queued` and model `distilgpt2`, then retrieved it through Job History. A read-only SQLite check found exactly one matching row with the expected prompt and a non-null owner. Cross-user isolation was not tested in this run. No LLM execution or WebSocket streaming was attempted; see `docs/frontend-backend-readiness.md` for the complete verification record.

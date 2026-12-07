@@ -28,6 +28,7 @@ Protected routes use the existing `AuthProvider` and `ProtectedRoute`. API calls
 | `services/jobs.js` | `getInferenceJob(jobId, { token, ...options })` | `GET /api/inference/jobs/{job_id}` | Requires authentication and returns only the caller’s job. |
 | `services/metrics.js` | `getMetrics({ token, ...options })` | `GET /api/metrics` | Requires authentication, but currently returns fixed demo values. |
 | `services/models.js` | No operations exported | — | The only model route, `POST /api/models/load`, always returns HTTP 501; no catalog or detail routes exist. |
+| `services/health.js` | `checkBackendHealth()` | `GET /health` | Public gateway liveness check used by authenticated `AppShell`; derives the root health URL from `API_BASE_URL`, sends no JWT, and times out after five seconds. It does not establish database, worker, or inference readiness. |
 
 There are no worker detail/health operations, job-list/cancel/delete operations, or metrics history operations. Do not interpret worker or metrics responses as live data.
 
@@ -51,8 +52,9 @@ Hook errors contain user-safe messages rather than raw backend details or stack 
 ## Live integration limitations
 
 - The dashboard remains on static sample data and is not connected to these services.
-- No live backend was used to verify this frontend foundation.
+- Day 11 live verification confirmed frontend login, authenticated job creation/retrieval, and one persisted queued record; cross-user isolation was not tested. See `docs/frontend-backend-readiness.md` for details.
 - Inference creation persists a queued job only; execution and status updates are not implemented.
 - Worker and metrics endpoints are placeholders; model loading is disabled.
+- The health indicator reports gateway liveness only; it does not verify worker or model readiness.
 - There is no current-user endpoint, token refresh, or authenticated WebSocket flow.
 - Stored JWT contents are not cryptographically verified in the browser.
