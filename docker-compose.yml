@@ -1,19 +1,42 @@
-version: '3.8'
-
 services:
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    command: alembic upgrade head
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in the environment or .env}
+      DATABASE_URL: sqlite:////app/data/inference_jobs.db
+    volumes:
+      - dmg-data:/app/data
+    networks:
+      - dmg-network
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: dmg-api
+    command: python -m uvicorn backend.api.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in the environment or .env}
+      DATABASE_URL: sqlite:////app/data/inference_jobs.db
+    volumes:
+      - dmg-data:/app/data
+    networks:
+      - dmg-network
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   master:
     build:
       context: .
       dockerfile: docker/Dockerfile.backend
     container_name: dmg-master
     command: python -m backend.master.controller
-    ports:
-      - "50051:50051" # gRPC
-      - "8000:8000"   # FastAPI Gateway
-    environment:
-      - MASTER_PORT=50051
-      - API_PORT=8000
-      - LOG_LEVEL=INFO
     volumes:
       - ./backend:/app/backend
       - ./proto:/app/proto
@@ -26,12 +49,6 @@ services:
       dockerfile: docker/Dockerfile.backend
     container_name: dmg-worker-1
     command: python -m backend.worker.worker_node --worker-id worker-1 --port 50052 --master-address master:50051
-    ports:
-      - "50052:50052"
-    environment:
-      - WORKER_ID=worker-1
-      - MASTER_ADDRESS=master:50051
-      - WORKER_PORT=50052
     volumes:
       - ./backend:/app/backend
       - ./proto:/app/proto
@@ -46,12 +63,6 @@ services:
       dockerfile: docker/Dockerfile.backend
     container_name: dmg-worker-2
     command: python -m backend.worker.worker_node --worker-id worker-2 --port 50053 --master-address master:50051
-    ports:
-      - "50053:50053"
-    environment:
-      - WORKER_ID=worker-2
-      - MASTER_ADDRESS=master:50051
-      - WORKER_PORT=50053
     volumes:
       - ./backend:/app/backend
       - ./proto:/app/proto
@@ -63,4 +74,7 @@ services:
 networks:
   dmg-network:
     driver: bridge
+
+volumes:
+  dmg-data:
 

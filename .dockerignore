@@ -1,0 +1,51 @@
+# Environment files; keep the safe example template.
+.env
+.env.*
+!.env.example
+*.env
+**/.env
+**/.env.*
+
+# Git and Python environments/caches.
+.git
+.venv
+venv
+env
+**/.venv
+**/venv
+**/env
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.tox
+htmlcov
+
+# Node dependencies and frontend build output.
+node_modules
+**/node_modules
+frontend/dist
+frontend/build
+frontend/.vite
+
+# Local databases and data.
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+data/
+**/data/
+
+# Temporary files, logs, and coverage output.
+*.tmp
+*.temp
+*.log
+logs/
+**/logs/
+.cache/
+**/.cache/
+.coverage
