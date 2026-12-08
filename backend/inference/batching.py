@@ -104,6 +104,7 @@ class ContinuousBatcher:
     def _process_outputs(
         self,
         outputs: Any,
+        batch: List[GenerationRequest],
         prefill_reqs: List[GenerationRequest],
         decode_reqs: List[GenerationRequest],
         finished_count: int,
@@ -111,14 +112,19 @@ class ContinuousBatcher:
         step_start: float,
         sample_fn: Optional[Callable[[GenerationRequest, Any], Tuple[int, str]]],
     ) -> Dict[str, Any]:
-        batch = list(self.active_batch)
         if isinstance(outputs, (list, tuple)) and len(outputs) != len(batch):
             raise ValueError(
                 f"forward_fn returned {len(outputs)} outputs for {len(batch)} requests"
             )
 
         step_tokens_generated = 0
+        active_request_ids = {id(active) for active in self.active_batch}
         for i, req in enumerate(batch):
+            # Cancellation can happen while an async forward pass is in flight.
+            # Keep the original batch/output alignment, but never sample or
+            # mutate a request that has since been removed from the active set.
+            if id(req) not in active_request_ids:
+                continue
             output_for_req = outputs[i] if isinstance(outputs, (list, tuple)) else outputs
             if sample_fn is not None:
                 token_id, token_str = sample_fn(req, output_for_req)
@@ -201,11 +207,12 @@ class ContinuousBatcher:
                 "admitted_count": admitted_count,
             }
 
-        step_outputs = forward_fn(list(self.active_batch))
+        batch = list(self.active_batch)
+        step_outputs = forward_fn(batch)
         if inspect.isawaitable(step_outputs):
             raise TypeError("step_sync forward_fn returned an awaitable; use step()")
         return self._process_outputs(
-            step_outputs, prefill_reqs, decode_reqs, finished_count,
+            step_outputs, batch, prefill_reqs, decode_reqs, finished_count,
             admitted_count, step_start, sample_fn,
         )
 
@@ -229,11 +236,12 @@ class ContinuousBatcher:
                 "finished_count": finished_count,
                 "admitted_count": admitted_count,
             }
-        outputs = forward_fn(list(self.active_batch))
+        batch = list(self.active_batch)
+        outputs = forward_fn(batch)
         if inspect.isawaitable(outputs):
             outputs = await outputs
         return self._process_outputs(
-            outputs, prefill_reqs, decode_reqs, finished_count,
+            outputs, batch, prefill_reqs, decode_reqs, finished_count,
             admitted_count, step_start, sample_fn,
         )
 
