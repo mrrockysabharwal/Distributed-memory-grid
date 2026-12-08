@@ -198,12 +198,41 @@ def test_fresh_database_upgrade_and_downgrade(tmp_path):
 
     with engine.connect() as connection:
         tables = set(inspect(connection).get_table_names())
-        assert {"users", "inference_jobs", "alembic_version"} <= tables
+        assert {
+            "users",
+            "inference_jobs",
+            "inference_job_outbox",
+            "alembic_version",
+        } <= tables
         job_columns = {
             column["name"]
             for column in inspect(connection).get_columns("inference_jobs")
         }
         assert "user_id" in job_columns
+        outbox_columns = {
+            column["name"]
+            for column in inspect(connection).get_columns("inference_job_outbox")
+        }
+        assert {
+            "id",
+            "job_id",
+            "event_type",
+            "payload",
+            "status",
+            "attempts",
+            "next_attempt_at",
+            "last_error",
+            "created_at",
+            "updated_at",
+            "delivered_at",
+        } <= outbox_columns
+        outbox_unique_constraints = inspect(connection).get_unique_constraints(
+            "inference_job_outbox"
+        )
+        assert any(
+            constraint["column_names"] == ["job_id"]
+            for constraint in outbox_unique_constraints
+        )
         assert {
             "ix_users_email",
             "ix_inference_jobs_user_id",
@@ -216,6 +245,7 @@ def test_fresh_database_upgrade_and_downgrade(tmp_path):
     _migration_config(engine, _run_downgrade, BASELINE_REVISION)
 
     with engine.connect() as connection:
+        assert "inference_job_outbox" not in inspect(connection).get_table_names()
         job_columns = {
             column["name"]
             for column in inspect(connection).get_columns("inference_jobs")

@@ -1,9 +1,17 @@
 """Persistence operations for inference jobs."""
 
+from datetime import datetime, timezone
+
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.models.inference_job import InferenceJob
+from backend.models.outbox import InferenceOutbox
 from backend.models.user import User
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def create_job(
@@ -28,8 +36,26 @@ def create_job(
         user_id=user.id,
         status="queued",
     )
-    db.add(job)
-    db.commit()
+    outbox_entry = InferenceOutbox(
+        job_id=job_id,
+        event_type="inference.dispatch",
+        payload={
+            "job_id": job_id,
+            "model_id": model_id,
+            "prompt": prompt,
+            "max_new_tokens": max_new_tokens,
+            "temperature": temperature,
+        },
+        status="pending",
+        attempts=0,
+        next_attempt_at=_utc_now(),
+    )
+    db.add_all([job, outbox_entry])
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
     db.refresh(job)
     return job
 

@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from backend.api.main import app as main_app
@@ -17,6 +18,7 @@ from backend.api.routes import router
 from backend.core import database
 from backend.core.database import Base, get_db
 from backend.models.inference_job import InferenceJob
+from backend.models.outbox import InferenceOutbox
 
 
 app = FastAPI()
@@ -102,6 +104,22 @@ def test_authenticated_creation_preserves_response_and_persists_owner(api_client
         job = db.get(InferenceJob, payload["job_id"])
         assert job is not None
         assert job.user_id == user_id
+        outbox_entries = (
+            db.query(InferenceOutbox)
+            .filter(InferenceOutbox.job_id == payload["job_id"])
+            .all()
+        )
+        assert len(outbox_entries) == 1
+        assert outbox_entries[0].event_type == "inference.dispatch"
+        assert outbox_entries[0].payload == {
+            "job_id": payload["job_id"],
+            "model_id": "test-model",
+            "prompt": "Hello",
+            "max_new_tokens": 12,
+            "temperature": 0.5,
+        }
+        assert outbox_entries[0].status == "pending"
+        assert outbox_entries[0].attempts == 0
 
     stored_response = client.get(
         f"/api/inference/jobs/{payload['job_id']}",
@@ -137,6 +155,73 @@ def test_generate_retains_supplied_job_id(api_client):
 
     assert response.status_code == 200
     assert response.json()["job_id"] == "client-job-123"
+
+
+def test_outbox_insert_failure_rolls_back_job_and_outbox(api_client):
+    client, session_factory = api_client
+    headers, _ = register_and_authenticate(client)
+    engine = session_factory.kw["bind"]
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            """
+            CREATE TRIGGER reject_outbox_insert
+            BEFORE INSERT ON inference_job_outbox
+            BEGIN
+                SELECT RAISE(ABORT, 'outbox insert rejected');
+            END
+            """
+        )
+
+    with pytest.raises(IntegrityError, match="outbox insert rejected"):
+        client.post(
+            "/api/inference/generate",
+            json={"request_id": "atomic-rollback-job", "prompt": "Hello"},
+            headers=headers,
+        )
+
+    with session_factory() as db:
+        assert db.get(InferenceJob, "atomic-rollback-job") is None
+        assert (
+            db.query(InferenceOutbox)
+            .filter(InferenceOutbox.job_id == "atomic-rollback-job")
+            .count()
+            == 0
+        )
+
+
+def test_duplicate_job_id_keeps_only_original_job_and_outbox(api_client):
+    client, session_factory = api_client
+    headers, _ = register_and_authenticate(client)
+    request = {
+        "request_id": "duplicate-job",
+        "model_id": "test-model",
+        "prompt": "Hello",
+        "max_new_tokens": 12,
+        "temperature": 0.5,
+    }
+
+    first_response = client.post(
+        "/api/inference/generate",
+        json=request,
+        headers=headers,
+    )
+    assert first_response.status_code == 200
+
+    with pytest.raises(IntegrityError):
+        client.post(
+            "/api/inference/generate",
+            json=request,
+            headers=headers,
+        )
+
+    with session_factory() as db:
+        assert db.get(InferenceJob, "duplicate-job") is not None
+        assert (
+            db.query(InferenceOutbox)
+            .filter(InferenceOutbox.job_id == "duplicate-job")
+            .count()
+            == 1
+        )
 
 
 def test_another_user_cannot_retrieve_job(api_client):
