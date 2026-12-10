@@ -126,8 +126,3 @@ def test_backwards_compatibility_original_api():
     test_tensor = torch.randn(1, 4, 768)
     out = executor.forward(test_tensor)
     assert out.shape == test_tensor.shape
-
-
-
-
-    .
